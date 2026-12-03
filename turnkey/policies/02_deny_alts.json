@@ -1,0 +1,9 @@
+{
+  "policyName": "perp-automation/deny-alts",
+  "effect": "EFFECT_DENY",
+  "consensus": "deny",
+  "notes": "Turnkey ships this natively. Privy does not: its docs say ALT transactions work normally unless a condition needs an address inside the ALT, which is fail-open. If the policy cannot enumerate every account it must not sign.",
+  "conditions": [
+    { "field": "solana.address_table_lookup", "operator": "present", "value": true }
+  ]
+}

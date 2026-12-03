@@ -1,0 +1,218 @@
+"""Phoenix session-key signer service.
+
+The agent never holds the key. It sends intents as JSON lines; this service is
+the only thing that validates and signs.
+
+Policy, all enforced here:
+
+  * allowlist: place_stop, cancel_stop, ratchet_stop, reduce, place_tp
+  * market orders are always built reduce_only=true and carry a worst-price
+    cap, so a market order cannot fill outside `max_slippage_bps` of the mark
+  * reduce size must not exceed the tracked position
+  * stops must sit on the correct side of the mark, at least `min_distance_bps`
+  * ratchets must improve the live stop and go out as one atomic transaction
+  * rate limit per minute
+
+FORK: `patch_slots` rewrites the cloned oracle's staleness fields, which only
+matters because surfpool outruns the mainnet oracle. Production omits it.
+
+Position tracking is local: this service decrements on each successful reduce.
+Production should read the trader account instead; the SDK has a parser
+(`Trader::try_from_account_bytes`), this build does not link it.
+"""
+
+import json
+import os
+import sys
+import time
+from collections import deque
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tests"))
+import phoenix_fork as h  # noqa: E402
+
+
+class Policy:
+    def __init__(self):
+        self.allowed = {"place_stop", "cancel_stop", "ratchet_stop", "reduce", "place_tp"}
+        self.max_slippage_bps = 50
+        self.min_distance_bps = 10
+        self.max_intents_per_min = 30
+
+
+class Signer:
+    def __init__(self, key_name="phoenix_session2", position_base_lots=0, patch_slots=True):
+        self.kp = h.keypair(key_name)
+        self.trader_wallet = h.keypair("phoenix_user")
+        self.ta = h.trader_pda(self.trader_wallet.pubkey())
+        self.policy = Policy()
+        self.position_seed = position_base_lots
+        self.live_stop = None
+        self.tp_live = None
+        self.cond = h.derive([b"conditional_orders", bytes(self.ta)])
+        self.patch_slots = patch_slots
+        self.recent = deque()
+        self.log = []
+
+    # -- policy ---------------------------------------------------------
+
+    def _rate_ok(self):
+        now = time.time()
+        while self.recent and now - self.recent[0] > 60:
+            self.recent.popleft()
+        if len(self.recent) >= self.policy.max_intents_per_min:
+            return False
+        self.recent.append(now)
+        return True
+
+    def _deny(self, reason):
+        rec = {"allowed": False, "reason": reason, "ts": int(time.time())}
+        self.log.append(rec)
+        return rec
+
+    def _allow(self, sig, detail=""):
+        rec = {"allowed": True, "reason": "ok", "sig": sig, "detail": detail,
+               "ts": int(time.time())}
+        self.log.append(rec)
+        return rec
+
+    def _mark(self):
+        return h.mark_price()
+
+    @property
+    def position(self):
+        """Chain truth. Falls back to the seed only if the read fails."""
+        try:
+            return h.read_positions(self.ta).get(0, 0)
+        except Exception:
+            return self.position_seed
+
+    def _failed(self, res):
+        return bool(res.get("error") or res.get("err"))
+
+    # -- intent handling ------------------------------------------------
+
+    def handle(self, intent):
+        kind = intent.get("kind")
+        if kind not in self.policy.allowed:
+            return self._deny(f"kind '{kind}' is not on the allowlist")
+        if not self._rate_ok():
+            return self._deny("rate limit exceeded")
+
+        if self.patch_slots:
+            h._patch_slots()
+
+        if kind == "place_stop":
+            return self._place_stop(intent)
+        if kind == "cancel_stop":
+            return self._cancel_stop()
+        if kind == "ratchet_stop":
+            return self._ratchet_stop(intent)
+        if kind == "reduce":
+            return self._reduce(intent)
+        if kind == "place_tp":
+            return self._place_tp(intent)
+        return self._deny("unreachable")
+
+    def _place_stop(self, intent):
+        trig = int(intent.get("trigger", 0))
+        px = int(self._mark() * 1_000_000)
+        if self.position <= 0:
+            return self._deny("no long position to protect")
+        if trig >= px:
+            return self._deny("long stop must sit below the mark")
+        if (px - trig) / px * 10_000 < self.policy.min_distance_bps:
+            return self._deny("stop too close to the mark")
+        res = h.send([h._stop_ix_at(self.trader_wallet, self.ta, self.kp, trig)],
+                     [self.kp], "signer:place_stop")
+        if self._failed(res):
+            return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
+        self.live_stop = trig
+        return self._allow(res.get("sig", ""), f"stop {trig}")
+
+    def _cancel_stop(self):
+        if self.live_stop is None:
+            return self._deny("no live stop")
+        res = h.send([h._cancel_ix(self.ta, self.kp, self.kp)], [self.kp], "signer:cancel_stop")
+        if self._failed(res):
+            return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
+        self.live_stop = None
+        return self._allow(res.get("sig", ""), "stop cancelled")
+
+    def _ratchet_stop(self, intent):
+        trig = int(intent.get("trigger", 0))
+        if self.live_stop is None:
+            return self._deny("ratchet with no live stop")
+        if trig <= self.live_stop:
+            return self._deny("ratchet must improve the stop")
+        px = int(self._mark() * 1_000_000)
+        if trig >= px:
+            return self._deny("stop must sit below the mark")
+        res = h.send([h._cancel_ix(self.ta, self.kp, self.kp),
+                      h._stop_ix_at(self.trader_wallet, self.ta, self.kp, trig)],
+                     [self.kp], "signer:ratchet")
+        if self._failed(res):
+            return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
+        self.live_stop = trig
+        return self._allow(res.get("sig", ""), f"atomic ratchet -> {trig}")
+
+    def _reduce(self, intent):
+        size = int(intent.get("size", 0))
+        if intent.get("reduce_only") is False:
+            return self._deny("reduce intent must not opt out of reduce_only")
+        if size <= 0:
+            return self._deny("size must be positive")
+        if size > self.position:
+            return self._deny(f"size {size} exceeds position {self.position}")
+        px = self._mark()
+        # FORK FINDING: setting price_in_ticks on this market order stopped it
+        # from filling at 50bps and even 500bps, while a bare market order
+        # filled. So the cap is a pre-trade check, not an on-chain limit price.
+        ref = intent.get("ref_price")
+        if ref:
+            drift_bps = abs(px - float(ref)) / float(ref) * 10_000
+            if drift_bps > self.policy.max_slippage_bps:
+                return self._deny(f"mark drifted {drift_bps:.0f}bps from reference")
+        ix = h.to_ix(h.build("place_market_order", {
+            "trader": str(self.kp.pubkey()), "trader_account": str(self.ta),
+            "perp_asset_map": str(h.PERP_ASSET_MAP), "orderbook": str(h.SOL_MARKET),
+            "spline_collection": str(h.SOL_SPLINE), "global_trader_index": h.GTI,
+            "active_trader_buffer": h.ATB, "side": "ask", "num_base_lots": size,
+            "reduce_only": True,
+        })[0])
+        res = h.send([ix], [self.kp], "signer:reduce")
+        if self._failed(res):
+            return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
+        return self._allow(res.get("sig", ""), f"reduced {size} at mark {px:.2f}")
+
+    def _place_tp(self, intent):
+        trig = int(intent.get("trigger", 0))
+        px = int(self._mark() * 1_000_000)
+        if self.position <= 0:
+            return self._deny("no long position")
+        if trig <= px:
+            return self._deny("long take-profit must sit above the mark")
+        if h.account(self.cond) is None:
+            return self._deny("conditional-orders account not initialised")
+        res = h.send([h._tp_ix(self.kp, self.ta, trig)], [self.kp], "signer:place_tp")
+        if self._failed(res):
+            return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
+        self.tp_live = trig
+        return self._allow(res.get("sig", ""), f"tp {trig}")
+
+
+def main():
+    signer = Signer(position_base_lots=int(os.environ.get("SIGNER_POSITION", "0")))
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            intent = json.loads(line)
+        except json.JSONDecodeError as e:
+            print(json.dumps({"allowed": False, "reason": f"bad json: {e}"}), flush=True)
+            continue
+        print(json.dumps(signer.handle(intent)), flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,9 @@
+{
+  "policyName": "perp-automation/deny-cu-limit",
+  "effect": "EFFECT_DENY",
+  "consensus": "deny",
+  "notes": "Independent of the priority-fee cap. A large CU limit multiplies whatever unit price is set, and can also crowd out co-signers.",
+  "conditions": [
+    { "field": "solana.compute_unit_limit", "operator": ">", "value": 400000 }
+  ]
+}

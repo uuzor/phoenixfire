@@ -1,0 +1,9 @@
+{
+  "policyName": "perp-automation/deny-priority-fee",
+  "effect": "EFFECT_DENY",
+  "consensus": "deny",
+  "notes": "Separate from the CU cap on purpose: two independent limits ANDed inside one DENY policy means neither fires unless BOTH trip. A 50M uLam/CU price with the default CU limit drains the wallet while the CU condition stays false.",
+  "conditions": [
+    { "field": "solana.priority_fee_lamports", "operator": ">", "value": 2000000 }
+  ]
+}

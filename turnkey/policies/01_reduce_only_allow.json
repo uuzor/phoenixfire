@@ -1,0 +1,44 @@
+{
+  "policyName": "perp-automation/reduce-only",
+  "effect": "EFFECT_ALLOW",
+  "consensus": "approve",
+  "notes": "ONE allow policy, all conditions ANDed. This matters: under Turnkey semantics any matching ALLOW passes, so splitting the program allowlist into its own policy would let a broad allow override the narrow token rule. Conditions on an instruction type that is absent from the tx are vacuously satisfied.",
+  "conditions": [
+    {
+      "field": "solana.program_id",
+      "operator": "in",
+      "value": [
+        "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+        "ComputeBudget111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+      ]
+    },
+    {
+      "field": "solana.jupiter.instruction_name",
+      "operator": "in",
+      "value": [
+        "create_decrease_position_market_request",
+        "create_decrease_position_request2",
+        "update_decrease_position_request2",
+        "close_position_request2",
+        "close_position_request3"
+      ]
+    },
+    {
+      "field": "solana.token.instruction_name",
+      "operator": "in",
+      "value": ["TransferChecked"]
+    },
+    {
+      "field": "solana.token.transfer.destination",
+      "operator": "==",
+      "value": "FEE_ACCOUNT_PLACEHOLDER"
+    },
+    {
+      "field": "solana.token.transfer.amount",
+      "operator": "<=",
+      "value": 2000000
+    }
+  ]
+}

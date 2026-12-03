@@ -1,0 +1,20 @@
+{
+  "policyName": "perp-automation/deny-increase",
+  "effect": "EFFECT_DENY",
+  "consensus": "deny",
+  "notes": "Defence in depth. If the allowlist is widened, or the IDL decodes a name not on the reduce-only list, this still blocks anything that adds risk.",
+  "conditions": [
+    {
+      "field": "solana.jupiter.instruction_name",
+      "operator": "in",
+      "value": [
+        "create_increase_position_market_request",
+        "instant_increase_position",
+        "instant_create_tpsl",
+        "increase_position4",
+        "increase_position_pre_swap",
+        "increase_position_with_internal_swap"
+      ]
+    }
+  ]
+}

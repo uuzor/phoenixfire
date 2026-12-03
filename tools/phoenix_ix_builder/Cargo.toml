@@ -1,0 +1,12 @@
+[package]
+name = "phoenix_ix_builder"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+phoenix-rise-ix = "0.15"
+phoenix-rise-accounts = { version = "0.15", features = ["serde"] }
+solana-pubkey = "4.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"

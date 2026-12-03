@@ -1,0 +1,483 @@
+{
+  "address": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+  "metadata": {
+    "name": "perpetuals",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "create_decrease_position_market_request",
+      "discriminator": [
+        74,
+        198,
+        195,
+        86,
+        193,
+        99,
+        1,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "receiving_account",
+          "writable": true
+        },
+        {
+          "name": "perpetuals",
+          "writable": false
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "position",
+          "writable": false
+        },
+        {
+          "name": "position_request",
+          "writable": true
+        },
+        {
+          "name": "position_request_ata",
+          "writable": true
+        },
+        {
+          "name": "custody",
+          "writable": false
+        },
+        {
+          "name": "collateral_custody",
+          "writable": false
+        },
+        {
+          "name": "desired_mint",
+          "writable": false
+        },
+        {
+          "name": "referral",
+          "writable": false,
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "writable": false
+        },
+        {
+          "name": "associated_token_program",
+          "writable": false
+        },
+        {
+          "name": "system_program",
+          "writable": false
+        },
+        {
+          "name": "event_authority",
+          "writable": false
+        },
+        {
+          "name": "program",
+          "writable": false
+        }
+      ],
+      "args": [
+        {
+          "name": "collateral_usd_delta",
+          "type": "u64"
+        },
+        {
+          "name": "size_usd_delta",
+          "type": "u64"
+        },
+        {
+          "name": "price_slippage",
+          "type": "u64"
+        },
+        {
+          "name": "jupiter_minimum_out",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "entire_position",
+          "type": {
+            "option": "bool"
+          }
+        },
+        {
+          "name": "counter",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "create_decrease_position_request2",
+      "discriminator": [
+        105,
+        64,
+        201,
+        82,
+        250,
+        14,
+        109,
+        77
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "receiving_account",
+          "writable": true
+        },
+        {
+          "name": "perpetuals",
+          "writable": false
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "position",
+          "writable": false
+        },
+        {
+          "name": "position_request",
+          "writable": true
+        },
+        {
+          "name": "position_request_ata",
+          "writable": true
+        },
+        {
+          "name": "custody",
+          "writable": false
+        },
+        {
+          "name": "custody_doves_price_account",
+          "writable": false
+        },
+        {
+          "name": "custody_pythnet_price_account",
+          "writable": false
+        },
+        {
+          "name": "collateral_custody",
+          "writable": false
+        },
+        {
+          "name": "desired_mint",
+          "writable": false
+        },
+        {
+          "name": "referral",
+          "writable": false,
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "writable": false
+        },
+        {
+          "name": "associated_token_program",
+          "writable": false
+        },
+        {
+          "name": "system_program",
+          "writable": false
+        },
+        {
+          "name": "event_authority",
+          "writable": false
+        },
+        {
+          "name": "program",
+          "writable": false
+        }
+      ],
+      "args": [
+        {
+          "name": "collateral_usd_delta",
+          "type": "u64"
+        },
+        {
+          "name": "size_usd_delta",
+          "type": "u64"
+        },
+        {
+          "name": "request_type",
+          "type": "u8"
+        },
+        {
+          "name": "price_slippage",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "jupiter_minimum_out",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "trigger_price",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "trigger_above_threshold",
+          "type": {
+            "option": "bool"
+          }
+        },
+        {
+          "name": "entire_position",
+          "type": {
+            "option": "bool"
+          }
+        },
+        {
+          "name": "counter",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "update_decrease_position_request2",
+      "discriminator": [
+        144,
+        200,
+        249,
+        255,
+        108,
+        217,
+        249,
+        116
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": false,
+          "signer": true
+        },
+        {
+          "name": "perpetuals",
+          "writable": false
+        },
+        {
+          "name": "pool",
+          "writable": false
+        },
+        {
+          "name": "position",
+          "writable": false
+        },
+        {
+          "name": "position_request",
+          "writable": true
+        },
+        {
+          "name": "custody",
+          "writable": false
+        },
+        {
+          "name": "custody_doves_price_account",
+          "writable": false
+        },
+        {
+          "name": "custody_pythnet_price_account",
+          "writable": false
+        }
+      ],
+      "args": [
+        {
+          "name": "size_usd_delta",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "trigger_price",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "trigger_above_threshold",
+          "type": "option<bool>"
+        }
+      ]
+    },
+    {
+      "name": "close_position_request2",
+      "discriminator": [
+        121,
+        68,
+        162,
+        28,
+        216,
+        47,
+        200,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner_ata",
+          "writable": true
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "position_request",
+          "writable": true
+        },
+        {
+          "name": "position_request_ata",
+          "writable": true
+        },
+        {
+          "name": "position",
+          "writable": false
+        },
+        {
+          "name": "mint",
+          "writable": false
+        },
+        {
+          "name": "token_program",
+          "writable": false
+        },
+        {
+          "name": "system_program",
+          "writable": false
+        },
+        {
+          "name": "associated_token_program",
+          "writable": false
+        },
+        {
+          "name": "event_authority",
+          "writable": false
+        },
+        {
+          "name": "program",
+          "writable": false
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "close_position_request3",
+      "discriminator": [
+        122,
+        130,
+        33,
+        18,
+        211,
+        44,
+        161,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner_ata",
+          "writable": true
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "position_request",
+          "writable": true
+        },
+        {
+          "name": "position_request_ata",
+          "writable": true
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "custody",
+          "writable": true
+        },
+        {
+          "name": "mint",
+          "writable": false
+        },
+        {
+          "name": "token_program",
+          "writable": false
+        },
+        {
+          "name": "system_program",
+          "writable": false
+        },
+        {
+          "name": "associated_token_program",
+          "writable": false
+        },
+        {
+          "name": "event_authority",
+          "writable": false
+        },
+        {
+          "name": "program",
+          "writable": false
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Position",
+      "discriminator": [],
+      "_empirical_size_bytes": 216,
+      "_note": "field-level layout beyond the published 202 bytes not recovered"
+    }
+  ],
+  "types": [],
+  "_provenance": {
+    "entire_position": "Option<bool> - measured on the fork; bare bool => 102",
+    "position_size": "216 bytes - measured via getAccountInfo",
+    "close_position_request3": "present in binary; keeper is Option<Pubkey>",
+    "update_decrease_position_request2_args": "ASSUMED - not exercised on chain"
+  }
+}
