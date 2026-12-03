@@ -267,6 +267,61 @@ fn main() {
                 .map(|i| vec![emit(i)])
                 .map_err(|e| format!("{e}"))
         }
+        // FORK-ONLY PROBE. Same as the delegated market order but with
+        // OrderFlags::None, used only to test whether the position-authority
+        // bit lets a session key increase exposure. Never wire this into the
+        // product path.
+        "probe_market_order_delegated_open" => {
+            let gti: Vec<Pubkey> = v["global_trader_index"].as_array().unwrap()
+                .iter().map(|x| pk(x.as_str().unwrap())).collect();
+            let atb: Vec<Pubkey> = v["active_trader_buffer"].as_array().unwrap()
+                .iter().map(|x| pk(x.as_str().unwrap())).collect();
+            let side = match s("side") { "bid" => Side::Bid, _ => Side::Ask };
+            let mut mb = MarketOrderParams::builder()
+                .trader(pk(s("trader")))
+                .trader_account(pk(s("trader_account")))
+                .perp_asset_map(pk(s("perp_asset_map")))
+                .orderbook(pk(s("orderbook")))
+                .spline_collection(pk(s("spline_collection")))
+                .global_trader_index(gti)
+                .active_trader_buffer(atb)
+                .side(side)
+                .num_base_lots(u("num_base_lots"))
+                .order_flags(OrderFlags::None);
+            if let Some(px) = v.get("price_in_ticks").and_then(|x| x.as_u64()) {
+                mb = mb.price_in_ticks(px);
+            }
+            if v.get("cancel_existing").and_then(|x| x.as_bool()).unwrap_or(false) {
+                mb = mb.cancel_existing(true);
+            }
+            let mop = mb.build().map_err(|e| format!("{e}"))?;
+            let params = MarketOrderDelegatedParams::builder()
+                .market_order(mop)
+                .trader_wallet(pk(s("trader_wallet")))
+                .permission_account(pk(s("permission_account")))
+                .build().map_err(|e| format!("{e}"))?;
+            create_place_market_order_delegated_ix(params)
+                .map(|i| vec![emit(i)])
+                .map_err(|e| format!("{e}"))
+        }
+        "cancel_all_orders" => {
+            let gti: Vec<Pubkey> = v["global_trader_index"].as_array().unwrap()
+                .iter().map(|x| pk(x.as_str().unwrap())).collect();
+            let atb: Vec<Pubkey> = v["active_trader_buffer"].as_array().unwrap()
+                .iter().map(|x| pk(x.as_str().unwrap())).collect();
+            let params = CancelAllParams::builder()
+                .trader(pk(s("trader")))
+                .trader_account(pk(s("trader_account")))
+                .perp_asset_map(pk(s("perp_asset_map")))
+                .orderbook(pk(s("orderbook")))
+                .spline_collection(pk(s("spline_collection")))
+                .global_trader_index(gti)
+                .active_trader_buffer(atb)
+                .build().map_err(|e| format!("{e}"))?;
+            create_cancel_all_ix(params)
+                .map(|i| vec![emit(i)])
+                .map_err(|e| format!("{e}"))
+        }
         "create_conditional_orders_account" => {
             let params = CreateConditionalOrdersAccountParams::builder()
                 .payer(pk(s("payer")))

@@ -260,3 +260,39 @@ All rows run against the Surfpool mainnet fork with the real Eternal program.
 - BTC market on the fork: the cloned orderbook has no liquidity and the program panics. Mainnet behaviour unknown.
 - Whether a delegate with `1<<13` can *increase* exposure (we only tested reduce-only; the builder forces `ReduceOnly`).
 - Mainnet keeper/execution paths for conditional orders.
+
+## Session: delegation limits, exit escalation, liveness
+
+| # | Test | Expected | Actual | Verdict |
+|---|------|----------|--------|---------|
+| 16 | Atomic revoke (delegate + zero bits, one tx) | bits 0 and key refused | bits 0, reduce rejected | PASS |
+| 17 | Expired permission | refused | `Permission has expired at timestamp: ...` | PASS |
+| 18 | Action budget of 1 | one fill then refused | first filled, second rejected | PASS |
+| 19 | Session key without ReduceOnly | should be refused | position 3 -> 4 | **FINDING** |
+| 20 | Escalation walks the ladder | rungs in order | `['10bps', '20bps', '30bps', '50bps']` all rest | PASS |
+| 21 | Escalation fills on a crossing rung | fill | `reduced 1 at 500bps` | PASS |
+| 22 | Exhausted ladder | deny + alert | alert raised, cancel attempted | PASS |
+| 23 | Delegate cancels resting order | cancels | `Incorrect authority provided` | BLOCKED |
+| 24 | Watchdog stale monitor | alert once | 5/5 rows | PASS |
+
+### Findings
+
+1. **The position bit is not reduce-only.** With `1<<13` and `OrderFlags::None` the
+   session key increased the position from 3 to 4 lots. The reduce-only guarantee
+   comes from the instruction the signer builds, not from the permission. A session
+   key that can sign arbitrary transactions can open risk.
+2. **The permission account has real on-chain limits.** `expires_at_timestamp` and
+   `allowed_signer_actions` are both enforced: an expired permission is refused, and
+   a budget of one action allows exactly one fill. Both are set by the wallet.
+3. **Expiry is sticky.** `set_permission` with no expiry leaves the previous one in
+   place, so an operator cannot remove an expiry without recreating the account.
+4. **A delegate cannot cancel.** `CancelAll` returns `Incorrect authority provided`
+   for the session key, so a rung that rests after an exhausted ladder stays live
+   until the wallet cancels it or the next reduce cancels it via `cancel_existing`.
+5. **Layout:** bits at offset 80, expiry at 88, action budget at 96.
+
+### Unverified
+
+- Whether the program bounds a non-reduce-only order by any other policy when the
+  permission only carries `1<<13`.
+- Mainnet behaviour of `CancelAll` for a delegate (fork shows rejection).

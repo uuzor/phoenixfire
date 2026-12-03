@@ -35,6 +35,8 @@ class Policy:
     def __init__(self):
         self.allowed = {"place_stop", "cancel_stop", "ratchet_stop", "reduce", "place_tp"}
         self.max_slippage_bps = 50
+        self.exit_max_slippage_bps = 300
+        self.exit_ladder_bps = (50, 100, 200, 300)
         self.min_distance_bps = 10
         self.max_intents_per_min = 30
 
@@ -53,6 +55,8 @@ class Signer:
         self.patch_slots = patch_slots
         self.recent = deque()
         self.log = []
+        self.alerts = []
+        self.notifier = None
 
     # -- policy ---------------------------------------------------------
 
@@ -78,6 +82,41 @@ class Signer:
 
     def _mark(self):
         return h.mark_price()
+
+    def alert(self, msg, **ctx):
+        """Record an operator alert. `notifier` is called once per alert."""
+        rec = {"kind": "alert", "msg": msg, "ctx": ctx, "ts": int(time.time())}
+        self.alerts.append(rec)
+        if self.notifier:
+            try:
+                self.notifier(rec)
+            except Exception:
+                pass
+        return rec
+
+    def _cancel_all(self):
+        """Cancel resting orders left by a failed exit so none fills later."""
+        payload = {
+            "trader": str(self.kp.pubkey()), "trader_account": str(self.ta),
+            "perp_asset_map": str(h.PERP_ASSET_MAP), "orderbook": str(h.SOL_MARKET),
+            "spline_collection": str(h.SOL_SPLINE), "global_trader_index": h.GTI,
+            "active_trader_buffer": h.ATB,
+        }
+        try:
+            res = h.send([h.to_ix(h.build("cancel_all_orders", payload)[0])],
+                         [self.kp], "signer:cancel_all")
+            if self._failed(res):
+                # A delegate cannot cancel: CancelAll returns "Incorrect
+                # authority provided". The resting rung stays until the wallet
+                # cancels it or the next reduce cancels it via cancel_existing.
+                return f"failed: {str(res.get('error'))[-80:]}"
+            return res.get("sig")
+        except Exception as e:
+            return f"error: {e}"
+
+    def _ladder(self):
+        rungs = {self.policy.max_slippage_bps, *self.policy.exit_ladder_bps}
+        return sorted(b for b in rungs if 0 < b <= self.policy.exit_max_slippage_bps)
 
     @property
     def position(self):
@@ -172,11 +211,9 @@ class Signer:
         ref = intent.get("ref_price")
         if ref:
             drift_bps = abs(px - float(ref)) / float(ref) * 10_000
-            if drift_bps > self.policy.max_slippage_bps:
+            if drift_bps > self.policy.exit_max_slippage_bps:
                 return self._deny(f"mark drifted {drift_bps:.0f}bps from reference")
-        # On-chain bound. A sell limit sits below the mark, so the order cannot
-        # fill at a worse price; a thin book leaves it resting instead.
-        cap = px * (1 - self.policy.max_slippage_bps / 10_000)
+
         # Delegated entrypoint when a permission account grants the session key
         # position authority (1<<13); the trader wallet stays cold. Otherwise the
         # signer must be the trader wallet itself.
@@ -190,21 +227,35 @@ class Signer:
         else:
             payload = {"trader": str(self.kp.pubkey())}
             cmd = "place_market_order"
-        payload.update({
-            "trader_account": str(self.ta),
-            "perp_asset_map": str(h.PERP_ASSET_MAP), "orderbook": str(h.SOL_MARKET),
-            "spline_collection": str(h.SOL_SPLINE), "global_trader_index": h.GTI,
-            "active_trader_buffer": h.ATB, "side": "ask", "num_base_lots": size,
-            "price_in_ticks": h.price_ticks(cap), "cancel_existing": True,
-        })
-        ix = h.to_ix(h.build(cmd, payload)[0])
-        res = h.send([ix], [self.kp], "signer:reduce")
-        if self._failed(res):
-            return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
-        filled = before - self.position
-        if filled <= 0:
-            return self._deny(f"no fill: book outside cap {cap:.2f}, order rested")
-        return self._allow(res.get("sig", ""), f"reduced {filled} at cap {cap:.2f} (mark {px:.2f})")
+
+        # Escalate the price cap on a thin book. Each rung is still bounded by
+        # the user's max slippage, and a rung that does not cross simply rests.
+        tried = []
+        for bps in self._ladder():
+            cap = px * (1 - bps / 10_000)
+            body = dict(payload)
+            body.update({
+                "trader_account": str(self.ta),
+                "perp_asset_map": str(h.PERP_ASSET_MAP), "orderbook": str(h.SOL_MARKET),
+                "spline_collection": str(h.SOL_SPLINE), "global_trader_index": h.GTI,
+                "active_trader_buffer": h.ATB, "side": "ask", "num_base_lots": size,
+                "price_in_ticks": h.price_ticks(cap), "cancel_existing": True,
+            })
+            res = h.send([h.to_ix(h.build(cmd, body)[0])], [self.kp], f"signer:reduce@{bps}bps")
+            if self._failed(res):
+                # A chain rejection is not a price problem; a wider cap only
+                # repeats it.
+                return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
+            filled = before - self.position
+            if filled > 0:
+                return self._allow(res.get("sig", ""),
+                                   f"reduced {filled} at {bps}bps (mark {px:.2f})")
+            tried.append(f"{bps}bps")
+            before = self.position
+
+        self.alert("exit not filled at any rung", rungs=tried, mark=px, size=size,
+                   cancel_all=self._cancel_all())
+        return self._deny(f"no fill at any rung {tried}; alert raised")
 
     def _place_tp(self, intent):
         trig = int(intent.get("trigger", 0))

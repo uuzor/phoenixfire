@@ -1114,26 +1114,64 @@ def _create_permission_ix(payer, authority, user):
         AccountMeta(SYS_PROGRAM, False, False)])
 
 
-def _set_permission_ix(authority, user, permission):
+def _set_permission_ix(authority, user, permission, expires_at=None, actions=None):
     data = bytes([70, 126, 41, 194, 245, 189, 128, 8])
-    data += struct.pack("<Q", permission) + b"\x00" + b"\x00"
+    data += struct.pack("<Q", permission)
+    data += (b"\x00" if expires_at is None else b"\x01" + struct.pack("<q", int(expires_at)))
+    data += (b"\x00" if actions is None else b"\x01" + struct.pack("<q", int(actions)))
     return Instruction(PHX, data, [
         AccountMeta(PHX, False, False), AccountMeta(LOG_AUTH, False, False),
         AccountMeta(permission_pda(authority, user), False, True),
         AccountMeta(authority, True, False), AccountMeta(user, False, False)])
 
 
-def ensure_permission(auth_kp, user_pk, bits):
+NO_EXPIRY = 4102444800  # 2100-01-01; set_permission cannot clear an expiry once set
+
+
+def ensure_permission(auth_kp, user_pk, bits, expires_at=NO_EXPIRY, actions=None):
     """Create the permission account if needed and set its bitmask."""
     pp = permission_pda(auth_kp.pubkey(), user_pk)
     if account(str(pp)) is None:
         send([_create_permission_ix(auth_kp.pubkey(), auth_kp.pubkey(), user_pk)],
              [auth_kp], "CreatePermission")
-    send([_set_permission_ix(auth_kp.pubkey(), user_pk, bits)], [auth_kp], "SetPermission")
+    send([_set_permission_ix(auth_kp.pubkey(), user_pk, bits, expires_at, actions)],
+         [auth_kp], "SetPermission")
     return pp
 
 
+def permission_bits(user_pk, signer_pk):
+    """Read the bitmask back from the permission account (u64 at offset 96)."""
+    acct = account(str(permission_pda(user_pk, signer_pk)))
+    if acct is None:
+        return None
+    return struct.unpack_from("<Q", base64.b64decode(acct["data"][0]), 80)[0]
+
+
+def revoke_session(auth_kp, session_pk, trader_account):
+    """Atomic revoke: reset the delegation and zero the session's permission bits.
+
+    The permission PDA is keyed by (authority, session), so passing the wrong
+    pair silently zeroes a different account. Both instructions are signed by
+    the wallet, so a partial revoke cannot land.
+    """
+    ixs = [
+        to_ix(build("delegate_trader", {
+            "trader_wallet": str(auth_kp.pubkey()),
+            "trader_account": str(trader_account),
+            "new_position_authority": str(auth_kp.pubkey())})[0]),
+        _set_permission_ix(auth_kp.pubkey(), session_pk, 0),
+    ]
+    return send(ixs, [auth_kp], "RevokeSession")
+
+
+# ExecuteConditionalOrders is blocked for a delegate ("Permission account
+# authority mismatch"). This helper exists only to reproduce that on a fork and
+# must never be called from product code.
+FORK_ONLY = True
+
+
 def _execute_cond_ix(executor, permission, ta, index, direction):
+    """FORK-ONLY. Delegated conditional execution is blocked on mainnet."""
     data = bytes([101, 214, 110, 0, 190, 226, 177, 236]) + bytes([index, direction])
     metas = [
         AccountMeta(PHX, False, False), AccountMeta(LOG_AUTH, False, False),
