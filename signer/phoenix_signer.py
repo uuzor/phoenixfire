@@ -7,7 +7,7 @@ Policy, all enforced here:
 
   * allowlist: place_stop, cancel_stop, ratchet_stop, reduce, place_tp
   * market orders are always built reduce_only=true and carry a worst-price
-    cap, so a market order cannot fill outside `max_slippage_bps` of the mark
+    cap in ticks, so a market order cannot fill outside `max_slippage_bps` of the mark
   * reduce size must not exceed the tracked position
   * stops must sit on the correct side of the mark, at least `min_distance_bps`
   * ratchets must improve the live stop and go out as one atomic transaction
@@ -44,6 +44,7 @@ class Signer:
         self.kp = h.keypair(key_name)
         self.trader_wallet = h.keypair("phoenix_user")
         self.ta = h.trader_pda(self.trader_wallet.pubkey())
+        self.permission = h.permission_pda(self.trader_wallet.pubkey(), self.kp.pubkey())
         self.policy = Policy()
         self.position_seed = position_base_lots
         self.live_stop = None
@@ -115,7 +116,10 @@ class Signer:
 
     def _place_stop(self, intent):
         trig = int(intent.get("trigger", 0))
-        px = int(self._mark() * 1_000_000)
+        # ref_price pins the reference mark so the distance check is
+        # reproducible when the live feed moves between calls.
+        ref = intent.get("ref_price")
+        px = int((float(ref) if ref else self._mark()) * 1_000_000)
         if self.position <= 0:
             return self._deny("no long position to protect")
         if trig >= px:
@@ -161,32 +165,53 @@ class Signer:
             return self._deny("reduce intent must not opt out of reduce_only")
         if size <= 0:
             return self._deny("size must be positive")
-        if size > self.position:
-            return self._deny(f"size {size} exceeds position {self.position}")
+        before = self.position
+        if size > before:
+            return self._deny(f"size {size} exceeds position {before}")
         px = self._mark()
-        # FORK FINDING: setting price_in_ticks on this market order stopped it
-        # from filling at 50bps and even 500bps, while a bare market order
-        # filled. So the cap is a pre-trade check, not an on-chain limit price.
         ref = intent.get("ref_price")
         if ref:
             drift_bps = abs(px - float(ref)) / float(ref) * 10_000
             if drift_bps > self.policy.max_slippage_bps:
                 return self._deny(f"mark drifted {drift_bps:.0f}bps from reference")
-        ix = h.to_ix(h.build("place_market_order", {
-            "trader": str(self.kp.pubkey()), "trader_account": str(self.ta),
+        # On-chain bound. A sell limit sits below the mark, so the order cannot
+        # fill at a worse price; a thin book leaves it resting instead.
+        cap = px * (1 - self.policy.max_slippage_bps / 10_000)
+        # Delegated entrypoint when a permission account grants the session key
+        # position authority (1<<13); the trader wallet stays cold. Otherwise the
+        # signer must be the trader wallet itself.
+        delegated = (self.kp.pubkey() != self.trader_wallet.pubkey()
+                     and h.account(str(self.permission)) is not None)
+        if delegated:
+            payload = {"trader": str(self.trader_wallet.pubkey()),
+                       "trader_wallet": str(self.kp.pubkey()),
+                       "permission_account": str(self.permission)}
+            cmd = "place_market_order_delegated"
+        else:
+            payload = {"trader": str(self.kp.pubkey())}
+            cmd = "place_market_order"
+        payload.update({
+            "trader_account": str(self.ta),
             "perp_asset_map": str(h.PERP_ASSET_MAP), "orderbook": str(h.SOL_MARKET),
             "spline_collection": str(h.SOL_SPLINE), "global_trader_index": h.GTI,
             "active_trader_buffer": h.ATB, "side": "ask", "num_base_lots": size,
-            "reduce_only": True,
-        })[0])
+            "price_in_ticks": h.price_ticks(cap), "cancel_existing": True,
+        })
+        ix = h.to_ix(h.build(cmd, payload)[0])
         res = h.send([ix], [self.kp], "signer:reduce")
         if self._failed(res):
             return self._deny(f"chain rejected: {str(res.get('error'))[:200]}")
-        return self._allow(res.get("sig", ""), f"reduced {size} at mark {px:.2f}")
+        filled = before - self.position
+        if filled <= 0:
+            return self._deny(f"no fill: book outside cap {cap:.2f}, order rested")
+        return self._allow(res.get("sig", ""), f"reduced {filled} at cap {cap:.2f} (mark {px:.2f})")
 
     def _place_tp(self, intent):
         trig = int(intent.get("trigger", 0))
-        px = int(self._mark() * 1_000_000)
+        # ref_price pins the reference mark so the distance check is
+        # reproducible when the live feed moves between calls.
+        ref = intent.get("ref_price")
+        px = int((float(ref) if ref else self._mark()) * 1_000_000)
         if self.position <= 0:
             return self._deny("no long position")
         if trig <= px:

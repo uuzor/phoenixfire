@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 import struct
+import re
 import time
 import urllib.request
 
@@ -18,6 +19,7 @@ from solders.instruction import AccountMeta, Instruction
 from solders.keypair import Keypair
 from solders.message import Message
 from solders.pubkey import Pubkey
+from solders.compute_budget import set_compute_unit_limit
 from solders.transaction import Transaction
 
 RPC = "http://127.0.0.1:8899"
@@ -65,7 +67,9 @@ def to_ix(j):
     return Instruction(Pubkey.from_string(j["program_id"]), base64.b64decode(j["data"]), metas)
 
 
-def send(ixs, signers, label=""):
+def send(ixs, signers, label="", cu=1_400_000):
+    if cu:
+        ixs = [set_compute_unit_limit(cu)] + list(ixs)
     bh = rpc("getLatestBlockhash", [{"commitment": "confirmed"}])["value"]["blockhash"]
     msg = Message.new_with_blockhash(ixs, signers[0].pubkey(), Hash.from_string(bh))
     tx = Transaction.new_unsigned(msg)
@@ -316,12 +320,39 @@ def cmd_patchcaps():
     print(f"capability flags: {before:#x} -> {after:#x}")
 
 
-def mark_price():
+_MARKETS = None
+
+
+def markets():
+    """Symbol -> asset id, tick size, lot decimals, orderbook, spline (from chain)."""
+    global _MARKETS
+    if _MARKETS is None:
+        d = account(str(PERP_ASSET_MAP))["data"][0]
+        p = subprocess.run([str(BIN), "market_info", "-"], input=json.dumps({"data": d}),
+                           capture_output=True, text=True)
+        rows = json.loads(p.stdout.splitlines()[0])["markets"]
+        _MARKETS = {}
+        for r in rows:
+            mm = re.match(r"AssetSymbol \{ bytes: \[([^\]]+)\], len: (\d+) \}", r["symbol"])
+            n = int(mm.group(2))
+            sym = "".join(chr(int(x)) for x in mm.group(1).split(",")[:n])
+            mk = Pubkey.from_string(r["market"])
+            _MARKETS[sym] = {"asset_id": r["asset_id"], "tick_size": r["tick_size"],
+                             "decimals": r["base_lot_decimals"], "market": mk,
+                             "spline": derive([b"spline", bytes(mk)])}
+    return _MARKETS
+
+
+def market(sym="SOL"):
+    return markets()[sym]
+
+
+def mark_price(sym="SOL"):
     last = None
     for _ in range(4):
         try:
             with urllib.request.urlopen(
-                "https://perp-api.phoenix.trade/v1/market/SOL/mark-price", timeout=20
+                f"https://perp-api.phoenix.trade/v1/market/{sym}/mark-price", timeout=20
             ) as r:
                 j = json.loads(r.read())
             if isinstance(j.get("markPrice"), dict):
@@ -662,7 +693,10 @@ def cmd_refresh():
 
 def _patch_slots():
     cur = rpc("getSlot", [])
-    for addr in (SOL_SPLINE, SOL_MARKET, PERP_ASSET_MAP):
+    addrs = [PERP_ASSET_MAP]
+    for m in markets().values():
+        addrs += [m["spline"], m["market"]]
+    for addr in dict.fromkeys(addrs):
         info = account(addr)
         d = bytearray(base64.b64decode(info["data"][0]))
         for i in range(0, len(d) - 8):
@@ -1062,6 +1096,7 @@ def cmd_orphan():
 GLOBAL_CONFIG = Pubkey.from_string("2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ")
 SYS_PROGRAM = Pubkey.from_string("11111111111111111111111111111111")
 STOP_LOSS_PERMISSION = 1 << 2
+POSITION_AUTHORITY = 1 << 13
 
 
 def permission_pda(authority, user):
@@ -1086,6 +1121,16 @@ def _set_permission_ix(authority, user, permission):
         AccountMeta(PHX, False, False), AccountMeta(LOG_AUTH, False, False),
         AccountMeta(permission_pda(authority, user), False, True),
         AccountMeta(authority, True, False), AccountMeta(user, False, False)])
+
+
+def ensure_permission(auth_kp, user_pk, bits):
+    """Create the permission account if needed and set its bitmask."""
+    pp = permission_pda(auth_kp.pubkey(), user_pk)
+    if account(str(pp)) is None:
+        send([_create_permission_ix(auth_kp.pubkey(), auth_kp.pubkey(), user_pk)],
+             [auth_kp], "CreatePermission")
+    send([_set_permission_ix(auth_kp.pubkey(), user_pk, bits)], [auth_kp], "SetPermission")
+    return pp
 
 
 def _execute_cond_ix(executor, permission, ta, index, direction):
@@ -1171,6 +1216,79 @@ def cmd_fire():
         })[0])], [user], "Probe"))
 
 
+def price_ticks(px, sym="SOL"):
+    """Quote price -> ticks using the market's own tick size and lot decimals."""
+    m = market(sym)
+    return int(round(px * 10 ** (6 - m["decimals"]) / m["tick_size"]))
+
+
+def _open_one(kp, ta, lots=1, sym="SOL"):
+    m = market(sym)
+    return send([to_ix(build("place_market_order_open", {
+        "trader": str(kp.pubkey()), "trader_account": str(ta),
+        "perp_asset_map": str(PERP_ASSET_MAP), "orderbook": str(m["market"]),
+        "spline_collection": str(m["spline"]), "global_trader_index": GTI,
+        "active_trader_buffer": ATB, "side": "bid", "num_base_lots": lots})[0])],
+        [kp], "Open", cu=1_400_000)
+
+
+def _reduce(kp, ta, lots, ticks=None, cancel_existing=False, sym="SOL"):
+    m = market(sym)
+    payload = {"trader": str(kp.pubkey()), "trader_account": str(ta),
+               "perp_asset_map": str(PERP_ASSET_MAP), "orderbook": str(m["market"]),
+               "spline_collection": str(m["spline"]), "global_trader_index": GTI,
+               "active_trader_buffer": ATB, "side": "ask", "num_base_lots": lots}
+    if ticks is not None:
+        payload["price_in_ticks"] = ticks
+    if cancel_existing:
+        payload["cancel_existing"] = True
+    return send([to_ix(build("place_market_order", payload)[0])], [kp], "Reduce")
+
+
+def cmd_ioc():
+    """Does a priced market order fill when the tick scale is right?"""
+    kp = keypair("phoenix_user")
+    ta = trader_pda(kp.pubkey())
+    _patch_slots()
+    px = mark_price()
+    cap, loose = price_ticks(px * 0.995), price_ticks(px * 1.05)
+    print(f"mark={px:.2f}  ticks(0.5% below)={cap}  ticks(5% above)={loose}")
+
+    if read_positions(ta).get(0, 0) == 0:
+        summarize("open 1 lot", _open_one(kp, ta))
+    before = read_positions(ta).get(0, 0)
+    summarize("reduce-only sell @ 0.5% below mark", _reduce(kp, ta, 1, cap))
+    after = read_positions(ta).get(0, 0)
+    print(f"  position {before} -> {after}  {'FILLED' if after < before else 'NO FILL'}")
+
+    if after == 0:
+        summarize("re-open 1 lot", _open_one(kp, ta))
+    before = read_positions(ta).get(0, 0)
+    summarize("reduce-only sell @ 5% above mark (non-crossing)", _reduce(kp, ta, 1, loose))
+    after = read_positions(ta).get(0, 0)
+    print(f"  position {before} -> {after}  {'FILLED' if after < before else 'NO FILL (rests)'}")
+
+    summarize("cleanup: crossing order, cancel_existing", _reduce(kp, ta, 1, cap, True))
+    print("  position after cleanup:", read_positions(ta).get(0, 0))
+
+
+def cmd_multi():
+    """Open and close one lot on each market, keyed by asset id."""
+    _patch_slots()
+    kp = keypair("phoenix_user")
+    ta = trader_pda(kp.pubkey())
+    for sym in ("BTC", "ETH"):
+        m = market(sym)
+        px = mark_price(sym)
+        cap = price_ticks(px * 0.995, sym)
+        print(f"[{sym}] asset={m['asset_id']} mark={px:.2f} cap_ticks={cap}")
+        _open_one(kp, ta, 1, sym)
+        opened = read_positions(ta).get(m["asset_id"], 0)
+        _reduce(kp, ta, 1, cap, True, sym)
+        closed = read_positions(ta).get(m["asset_id"], 0)
+        print(f"  open->{opened}  reduce->{closed}  {'OK' if opened > 0 and closed < opened else 'CHECK'}")
+
+
 def cmd_fresh():
     """Decisive test: a trader that has NEVER been delegated.
 
@@ -1231,5 +1349,5 @@ if __name__ == "__main__":
         "refresh": cmd_refresh, "ratchet": cmd_ratchet, "withdraw": cmd_withdraw,
         "atomic": cmd_atomic, "loop": cmd_loop, "crossed": cmd_crossed,
         "execproof": cmd_execproof, "tploop": cmd_tploop, "reduce": cmd_reduce,
-        "open": cmd_open, "orphan": cmd_orphan, "fire": cmd_fire, "fresh": cmd_fresh,
+        "open": cmd_open, "orphan": cmd_orphan, "fire": cmd_fire, "fresh": cmd_fresh, "ioc": cmd_ioc, "multi": cmd_multi,
     }[sys.argv[1] if len(sys.argv) > 1 else "register"]()

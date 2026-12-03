@@ -93,9 +93,9 @@ def main():
     # --- stop bounds -----------------------------------------------------
     px = h.mark_price()
     check("long stop above the mark", False,
-          {"kind": "place_stop", "trigger": int(px * 1.05 * 1e6)}, s)
+          {"kind": "place_stop", "trigger": int(px * 1.05 * 1e6), "ref_price": px}, s)
     check("long stop inside the min distance", False,
-          {"kind": "place_stop", "trigger": int(px * 0.9999 * 1e6)}, s)
+          {"kind": "place_stop", "trigger": int(px * 0.9999 * 1e6), "ref_price": px}, s)
     check("ratchet with no live stop", False,
           {"kind": "ratchet_stop", "trigger": int(px * 0.9 * 1e6)}, s)
 

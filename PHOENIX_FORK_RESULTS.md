@@ -220,3 +220,43 @@ python3 tests/phoenix_fork.py stop
 python3 tests/phoenix_fork.py deposit
 python3 tests/phoenix_fork.py cancel
 ```
+
+---
+
+# Session: IOC, price cap, delegation, multi-market
+
+All rows run against the Surfpool mainnet fork with the real Eternal program.
+
+| # | Test | Setup | Expected | Actual | Verdict |
+|---|------|-------|----------|--------|---------|
+| 1 | Market order is IOC | Read `create_place_market_order_ix` | IOC by construction | `OrderPacket::immediate_or_cancel(...)`; `OrderFlags` has only `None`/`ReduceOnly` | PASS |
+| 2 | Tick scale | `market_info` on asset 0 | ticks = price x 10^2 | `tick_size=100`, `base_lot_decimals=2`, quote 6dp | PASS |
+| 3 | Priced reduce crosses | sell 0.5% below mark, correct ticks | fills | position 1 -> 0 | PASS |
+| 4 | Priced reduce outside book | sell 5% above mark | rests, no fill | position 1 -> 1 | PASS |
+| 5 | Delegated reduce, session key only | `PlaceMarketOrderDelegated`, permission bits `1<<13` | fills | position 2 -> 1, signed by session key | PASS |
+| 6 | Delegated reduce, no position authority | permission bits without `1<<13` | rejected | `Permission account does not have position authority permission` | PASS |
+| 7 | Minimal permission bit | bisect 0..63 | one bit | `1<<13` = 8192 | PASS |
+| 8 | Execute conditional orders | bits `4 \| 8192` | should execute | `Permission account authority mismatch` / `Stop loss permission is not granted to signer` | BLOCKED |
+| 9 | Fill reconciliation, filled | signer reduce 1 of 2 | reports fill | `reduced 1`, position 2 -> 1 | PASS |
+| 10 | Fill reconciliation, no fill | cap forced 10% off book | denies | `no fill: book outside cap ..., order rested` | PASS |
+| 11 | Multi-market ETH (asset 2) | open 1 lot | position on asset 2 | position 1 on asset 2 | PASS |
+| 12 | Multi-market BTC (asset 1) | open 1 lot | position on asset 1 | `PANICKED` in `fifo_orderbook/mod.rs` | BLOCKED (fork data) |
+| 13 | Revoke delegation only | `delegate_trader` back to the wallet, permission left live | session refused | session still reduces (allowed) | FINDING |
+| 14 | Revoke + zero permission bits | `set_permission(bits=0)` | session refused | `chain rejected` | PASS |
+| 15 | No reference price | reduce without `ref_price` | no unbounded fill | fills inside the on-chain cap or rests | PASS |
+
+## Findings
+
+1. **Market orders are IOC by default.** `create_place_market_order_ix` encodes `OrderPacket::immediate_or_cancel`; there is no IOC flag to set. The earlier "no IOC bit" hypothesis was right and the behaviour is automatic.
+2. **Tick scale was our bug.** ticks = price * 10^(6 - base_lot_decimals) / tick_size. For SOL that is price x 100, not x 10^4. The on-chain cap was never broken.
+3. **The on-chain price cap works.** A sell limit below the mark fills; a sell above the mark rests instead of filling. This is the property the stop relies on.
+4. **Delegated reduce works with one permission bit.** `PlaceMarketOrderDelegated` takes `trader` = owner, `trader_wallet` = the signing delegate, and a permission account whose bitmask includes `1<<13`. The trader wallet stays cold.
+5. **`ExecuteConditionalOrders` is still blocked.** Even with stop-loss (1<<2) and position authority (1<<13) the program reports an authority mismatch. On-chain conditional execution is not available to a delegate.
+6. **Fork artifact:** stale-oracle punishment loops can exceed the default 200k CU. `send()` now sets 1.4M CU.
+7. **Revoking the delegation does not revoke the permission account.** `delegate_trader` back to the wallet leaves the `(owner, session)` permission account live, and the session key keeps position authority. Zeroing the permission bits (`set_permission(bits=0)`) is the step that actually stops it. Any onboarding flow must do both.
+
+## Not verified
+
+- BTC market on the fork: the cloned orderbook has no liquidity and the program panics. Mainnet behaviour unknown.
+- Whether a delegate with `1<<13` can *increase* exposure (we only tested reduce-only; the builder forces `ReduceOnly`).
+- Mainnet keeper/execution paths for conditional orders.

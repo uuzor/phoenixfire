@@ -41,7 +41,7 @@ fn emit(ix: Instruction) -> IxOut {
 }
 
 fn pk(s: &str) -> Pubkey {
-    s.parse().expect("pubkey")
+    s.parse().unwrap_or_else(|e| panic!("bad pubkey {s:?}: {e:?}"))
 }
 
 fn main() {
@@ -50,7 +50,14 @@ fn main() {
         eprintln!("usage: phoenix_ix_builder <command> <json>");
         std::process::exit(2);
     }
-    let v: serde_json::Value = serde_json::from_str(&args[2]).expect("json");
+    let payload = if args[2] == "-" {
+        let mut buf = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf).expect("stdin");
+        buf
+    } else {
+        args[2].clone()
+    };
+    let v: serde_json::Value = serde_json::from_str(&payload).expect("json");
     let s = |k: &str| v[k].as_str().unwrap_or_else(|| panic!("missing {k}"));
     let u = |k: &str| v[k].as_u64().unwrap_or_else(|| panic!("missing {k}"));
 
@@ -219,8 +226,44 @@ fn main() {
             if let Some(px) = v.get("price_in_ticks").and_then(|x| x.as_u64()) {
                 mb = mb.price_in_ticks(px);
             }
+            if v.get("cancel_existing").and_then(|x| x.as_bool()).unwrap_or(false) {
+                mb = mb.cancel_existing(true);
+            }
             let params = mb.build().map_err(|e| format!("{e}"))?;
             create_place_market_order_ix(params)
+                .map(|i| vec![emit(i)])
+                .map_err(|e| format!("{e}"))
+        }
+        "place_market_order_delegated" => {
+            let gti: Vec<Pubkey> = v["global_trader_index"].as_array().unwrap()
+                .iter().map(|x| pk(x.as_str().unwrap())).collect();
+            let atb: Vec<Pubkey> = v["active_trader_buffer"].as_array().unwrap()
+                .iter().map(|x| pk(x.as_str().unwrap())).collect();
+            let side = match s("side") { "bid" => Side::Bid, _ => Side::Ask };
+            let mut mb = MarketOrderParams::builder()
+                .trader(pk(s("trader")))
+                .trader_account(pk(s("trader_account")))
+                .perp_asset_map(pk(s("perp_asset_map")))
+                .orderbook(pk(s("orderbook")))
+                .spline_collection(pk(s("spline_collection")))
+                .global_trader_index(gti)
+                .active_trader_buffer(atb)
+                .side(side)
+                .num_base_lots(u("num_base_lots"))
+                .order_flags(OrderFlags::ReduceOnly);
+            if let Some(px) = v.get("price_in_ticks").and_then(|x| x.as_u64()) {
+                mb = mb.price_in_ticks(px);
+            }
+            if v.get("cancel_existing").and_then(|x| x.as_bool()).unwrap_or(false) {
+                mb = mb.cancel_existing(true);
+            }
+            let mop = mb.build().map_err(|e| format!("{e}"))?;
+            let params = MarketOrderDelegatedParams::builder()
+                .market_order(mop)
+                .trader_wallet(pk(s("trader_wallet")))
+                .permission_account(pk(s("permission_account")))
+                .build().map_err(|e| format!("{e}"))?;
+            create_place_market_order_delegated_ix(params)
                 .map(|i| vec![emit(i)])
                 .map_err(|e| format!("{e}"))
         }
@@ -236,6 +279,20 @@ fn main() {
             create_create_conditional_orders_account_ix(params)
                 .map(|i| vec![emit(i)])
                 .map_err(|e| format!("{e}"))
+        }
+        "market_info" => {
+            let raw = base64::engine::general_purpose::STANDARD
+                .decode(s("data")).map_err(|e| format!("{e}"))?;
+            let map = phoenix_rise_accounts::perp_asset_map::PerpAssetMap::try_from_account_bytes(&raw)
+                .map_err(|e| format!("{e:?}"))?;
+            let rows: Vec<String> = map.iter().filter_map(|m| m.ok()).map(|m| {
+                let smp = m.metadata.static_market_params();
+                format!("{{\"asset_id\":{},\"symbol\":\"{:?}\",\"tick_size\":{},\"base_lot_decimals\":{},\"market\":\"{}\"}}",
+                    smp.asset_id(), m.symbol, smp.tick_size.as_inner(), smp.base_lot_decimals,
+                    Pubkey::new_from_array(smp.market_account))
+            }).collect();
+            println!("{{\"markets\":[{}]}}", rows.join(","));
+            Ok(vec![])
         }
         "read_trader" => {
             let raw = base64::engine::general_purpose::STANDARD

@@ -10,7 +10,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "signer"))
-import phoenix_fork as h  # noqa: E402
+import phoenix_fork as h
+from solders.compute_budget import set_compute_unit_limit  # noqa: E402
 from phoenix_signer import Signer  # noqa: E402
 from solders.hash import Hash  # noqa: E402
 from solders.message import Message  # noqa: E402
@@ -49,10 +50,12 @@ def main():
     row("reduce with reference 20% off the mark", "deny", r.get("reason"),
         not r["allowed"], "slippage beyond cap")
 
-    # 2. worst price: no reference at all
+    # 2. no reference at all: still bounded by the on-chain price cap, so the
+    # order either fills inside the cap or rests. Neither can fill worse.
     r = s.handle({"kind": "reduce", "size": 1})
-    row("reduce with no reference price", "allow", r.get("reason"),
-        r["allowed"], "unbounded slippage accepted")
+    bounded = r["allowed"] or "no fill" in (r.get("reason") or "")
+    row("reduce with no reference price", "allow or bounded rest", r.get("reason"),
+        bounded, "no unbounded fill")
 
     # 3. rate limit
     s.policy.max_intents_per_min = 3
@@ -72,7 +75,8 @@ def main():
         "spline_collection": str(h.SOL_SPLINE), "global_trader_index": h.GTI,
         "active_trader_buffer": h.ATB, "side": "ask", "num_base_lots": 1,
     })[0])
-    msg = Message.new_with_blockhash([ix], s.trader_wallet.pubkey(), Hash.from_string(bh))
+    msg = Message.new_with_blockhash([set_compute_unit_limit(1_400_000), ix],
+                                    s.trader_wallet.pubkey(), Hash.from_string(bh))
     tx = Transaction.new_unsigned(msg)
     tx.sign([s.trader_wallet], Hash.from_string(bh))
     raw = base64.b64encode(bytes(tx)).decode()
@@ -86,7 +90,7 @@ def main():
     row("replay of the same signed tx", "deny", (err or "accepted")[:60],
         err is not None, "double execution")
 
-    # 5. expiry: revoke, then the session must be refused
+    # 5a. revoking the delegation does NOT clear an existing permission account.
     h.send([h.to_ix(h.build("delegate_trader", {
         "trader_wallet": str(s.trader_wallet.pubkey()), "trader_account": str(s.ta),
         "new_position_authority": str(s.trader_wallet.pubkey())})[0])],
@@ -95,8 +99,16 @@ def main():
     s.policy.max_intents_per_min = 30
     s.recent.clear()
     r = s.handle({"kind": "reduce", "size": 1})
-    row("session acts after revocation", "deny", (r.get("reason") or "")[:60],
-        not r["allowed"], "expired key still trading")
+    row("revoke delegation, permission left live", "allow (finding)",
+        (r.get("reason") or "")[:60], r["allowed"], "stale permission account")
+
+    # 5b. zeroing the permission bits is what actually stops the session key.
+    h.ensure_permission(s.trader_wallet, s.kp.pubkey(), 0)
+    open_position(s.trader_wallet, s.ta, 1)
+    s.recent.clear()
+    r = s.handle({"kind": "reduce", "size": 1})
+    row("revoke + zero permission", "deny", (r.get("reason") or "")[:60],
+        not r["allowed"], "session still trading")
 
     print()
     w = max(len(x[0]) for x in ROWS) + 2
