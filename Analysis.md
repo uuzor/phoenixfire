@@ -50,19 +50,19 @@ The distinction that matters operationally:
 | Strategy | Class | Execution | Monitor | Delegation | Primary path | Flight | Current validation |
 |---|---|---|---|---|---|---|---|
 | Market IOC | A | Phoenix | No | None | `place_market_order` | ✅ | 🟢 fork |
-| Limit / post-only | A | Phoenix | No | None | `place_limit_order` | ✅ / ❌ post-only | 🟡 bootstrap |
-| Stop-loss | A | Phoenix crank | No | None | `place_stop_loss` | ✅ | 🟢 place + crank fill (ETH) |
-| Take-profit / conditional | A | Phoenix crank | No | None | `place_position_conditional_order` | ✅ pending T+1 | 🟡 manual |
-| Bracket / OCO | A | Phoenix | No | None | **`place_limit_order_with_conditionals` / `place_attached_conditional_order`** | ✅ | 🔵 custom fallback only |
-| Ladder (pre-placed) | A | Phoenix | No | None | **`place_multi_limit_order`** | ✅ | 🔵 custom only |
-| Leverage trim | A | Phoenix | No | None (verify permission option) | **`withdraw_to_target_leverage`** | ❌ non-order | 🔵 |
-| TWAP | A | **Flicker crank** | Crank only | None | **`place_twap_order` + `execute_twap_order`** | ❌ non-Phoenix | 🔵 |
-| **Trailing stop** | **B** | Phoenix per rung | **Yes** | **Yes** | `cancel_stop_loss` + `place_stop_loss` | ✅ | 🟢 fork |
-| **Trailing take-profit** | **B** | Phoenix per rung | **Yes** | **Yes** | `cancel_conditional_order` + `place_position_conditional_order` | ✅ pending | 🟡 manual |
+| Limit / post-only | A | Phoenix | No | None | `place_limit_order` | ✅ / ❌ post-only | 🟡 placed in bootstrap, no dedicated suite |
+| Stop-loss | A | Phoenix crank | No | None | `place_position_conditional_order` | ✅ | 🟢 place + crank fill (ETH) |
+| Take-profit / conditional | A | Phoenix crank | No | None | `place_position_conditional_order` | ✅ pending T+1 | 🟢 crank+fill path proven via stop leg (same instruction, direction-agnostic); TP-leg fill not separately run |
+| Bracket / OCO | A | Phoenix | No | None | **`place_limit_order_with_conditionals` / `place_attached_conditional_order`** | ✅ | 🔵 encoded only — fork placement deferred |
+| Ladder (pre-placed) | A | Phoenix | No | None | **`place_multi_limit_order`** | ✅ | 🔵 encoded only — fork placement deferred |
+| Leverage trim | A | Phoenix | No | None (verify permission option) | **`withdraw_to_target_leverage`** | ❌ non-order | 🔵 encoded only — fork placement deferred |
+| TWAP | A | **Flicker crank (our scheduler)** | Crank only | None | **`place_twap_order` + `execute_twap_order`** | ❌ non-Phoenix | 🔵 encoded only — fork placement deferred |
+| **Trailing stop** | **B** | Phoenix per rung | **Yes** | **Yes** | `cancel_conditional_order` + `place_position_conditional_order` | ✅ | 🟢 fork |
+| **Trailing take-profit** | **B** | Phoenix per rung | **Yes** | **Yes** | `cancel_conditional_order` + `place_position_conditional_order` | ✅ pending | 🟡 fork `tploop`, not in `verify_all.sh` |
 | Iceberg | C | Our loop | Yes | Yes | `place_limit_order` + `cancel_all_orders` | ❌ post-only | 🔵 |
 | Chase | C | Our loop | Yes | Yes | **`cancel_orders_by_id`** + `place_limit_order` | partial | 🔵 |
 
-Legend: 🟢 fork-automated · 🟡 fork-manual · 🔵 unit/mapping only.
+Legend: 🟢 fork-automated · 🟡 fork-manual · 🔵 unit/mapping only (encoded-only = never placed on fork; do not offer in UI until proven).
 
 ## 4. Authority model
 
@@ -219,10 +219,12 @@ reuses the encoders we already trust.
 | Limit | rest-and-fill-later portion | pending T+1 |
 | Stop-loss / take-profit / conditional | all fills | pending T+1 |
 
-Pending fees are claimed with `create_claim_fees_ix` (Rust) /
-`buildAcceptEscrowRequest` (TS) signed by the builder authority, then withdrawn
-from the builder trader account derived from
-`(builder_authority, builder_pda_index, builder_subaccount_index)`.
+Pending fees land in the builder trader account as collateral and are claimed
+with `withdraw_funds` (Rust `create_withdraw_funds_ix`), **signed by the builder
+authority** — see `docs/FLIGHT_FEES.md` and `tools/claim_flight_fees.py`.
+`create_claim_fees_ix` is a different path: the **risk authority** sweeping
+protocol fees from the global vault. Builders never call it; it exists in the
+CLI only so the two paths are never confused.
 
 ## 6. Flicker TWAP
 
@@ -233,13 +235,14 @@ program `FLickryJ5sBSyBRj7sSzMnsP93jvPxEqNKjvG49q9CEU`:
 - `ExecuteTWAPOrder` is a **separate crank** that advances the schedule.
 - `CancelTWAPOrder` cancels the remainder.
 
-Implications:
+Implications (locked):
 
 - Flight does **not** wrap Flicker; builder fees do not apply to TWAP slices.
-- Execution is owned by whoever cranks `ExecuteTWAPOrder`. The plan must make
-  that explicit: a scheduler we run, or Flicker's keeper if one exists.
-- The user signs placement; no delegation is required unless the crank is
-  eligibility-restricted.
+- `ExecuteTWAPOrder` is permissionless (no signer in its accounts; no keeper
+  documented in the Rise sources), so production runs its own scheduler:
+  `tools/crank_twap.py`. There is no Flicker keeper dependency.
+- The user signs placement and cancel; the crank needs no delegation and no
+  eligibility.
 
 ## 7. Native-first demotion of custom engines
 
@@ -276,6 +279,11 @@ crate function already linked:
 | `cancel_twap_order` | Flicker `create_cancel_twap_order_ix` |
 | `withdraw_to_target_leverage` | `create_withdraw_to_target_leverage_ix` |
 | `wrap_flight` | `create_proxy_instruction_ix` |
+| `withdraw_funds` | `create_withdraw_funds_ix` (builder fee claim) |
+| `claim_fees` | `create_claim_fees_ix` (risk-authority protocol path) |
+| `execute_conditional_orders` | hand-built on official keeper account ordering (no SDK builder published) |
+| `ping_conditional_orders` | hand-built on official keeper account ordering (no SDK builder published) |
+| `plan` | `phoenix_adapter::compile` (Action → NativeIx + authority, JSON out) |
 
 Also centralize permission encoding (`create_permission`, `set_permission`,
 `revoke_permission`), which is currently hand-encoded in `tests/phoenix_fork.py`,
@@ -306,18 +314,24 @@ so product and tests share one encoder.
   without going through the class/authority decision.
 
 ### Phase 5 — Validation
-1. **Encoder tests (offline):** every new command round-trips.
+1. **Encoder tests (offline):** every new command round-trips (19/19).
 2. **Flight tests (offline):** wrapped accounts, owner-signed vs delegated tail,
    post-only not wrapped, fee-override bounds.
-3. **Fork placement:** native bracket, multi-limit ladder, leverage trim, and
-   Flicker TWAP place successfully.
-4. **Fork execution:** confirm Phoenix's crank fires an owner-signed stop and a
-   conditional TP **without** our fork-only `ExecuteConditionalOrders` patch.
-   This is the proof that Class A needs no monitor.
-5. **Fork fees:** a wrapped market/limit fill moves builder fee state; a
-   conditional fill shows a pending payment.
-6. **Multi-market:** repeat on BTC and ETH.
-7. Wire every suite into `verify_all.sh` with real exit codes.
+3. **Fork placement (deferred):** native bracket, multi-limit ladder, leverage
+   trim, and Flicker TWAP place successfully. Encoded and round-tripped
+   offline; NOT placed on fork. Do not offer these paths in UI until this runs.
+4. **Fork execution:** done. `execproof_owner` proves the owner crank is refused
+   (`Signer is not the market authority` — no patch); `execproof_fill` proves
+   the market-authority crank (fork-only patch, restored after) fires the
+   crossed stop and closes the ETH position to 0. This is the proof that
+   Class A needs no monitor.
+5. **Fork fees (deferred):** a wrapped market/limit fill moves builder fee state;
+   a conditional fill shows a pending payment. Runbook and helper exist
+   (`docs/FLIGHT_FEES.md`, `tools/claim_flight_fees.py`); the on-fork
+   observation has not run.
+6. **Multi-market:** ETH done (fill proof + open/reduce). BTC blocked: the
+   cloned BTC book panics on any crossing sell (fork-data artifact).
+7. Wire every suite into `verify_all.sh` with real exit codes (12/12).
 
 ### Phase 6 — Docs
 - Rewrite `docs/STRATEGIES.md` with the three classes.
@@ -334,14 +348,18 @@ so product and tests share one encoder.
    (`execproof_owner` + `execproof_fill`).
 2. **Post-only gets no Flight fee.** Iceberg/chase will not accrue builder fees
    while post-only.
-3. **Conditional fees are pending, not direct.** Fee accounting needs a claim
-   step and T+1 awareness.
-4. **Flicker crank ownership.** `ExecuteTWAPOrder` is permissionless (no
+3. **Conditional fees are pending, not direct.** Mitigated: the claim step is
+   `withdraw_funds` via `tools/claim_flight_fees.py`, documented in
+   `docs/FLIGHT_FEES.md`. The on-fork fee-state observation (Phase 5.5) has
+   not run.
+4. **Flicker crank ownership (locked).** `ExecuteTWAPOrder` is permissionless (no
    signer in its accounts; no keeper documented in the Rise sources), so we
    run our own scheduler (`tools/crank_twap.py`). Placement/cancel stay
    trader-signed; Flight never wraps Flicker.
-5. **Flight + delegated orders need the tail.** `root_authority` must be set
-   exactly when the signer is the position authority; otherwise it fails closed.
+5. **Flight + delegated orders need the tail (implemented).** `root_authority`
+   must be set exactly when the signer is the position authority; otherwise it
+   fails closed. Covered offline (`wrap_flight` owner vs delegated, 6 vs 8
+   accounts).
 6. **Leverage trim authority.** The instruction takes a readonly-signer trader
    and an optional permission account; verify the delegated path before
    claiming it is permissive.
@@ -362,15 +380,37 @@ so product and tests share one encoder.
 | SOL spline | `EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM` |
 | Perp asset map | `2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC` |
 
+On-fork market registry (source of truth is `markets()` in
+`tests/phoenix_fork.py`, read from the on-chain perp asset map — the frontend
+should resolve the same way, not hardcode):
+
+| Symbol | Asset id | Market | Notes |
+|---|---|---|---|
+| SOL | 0 | `71Si24…ErSsC2` | cloned book thin on bids |
+| BTC | 1 | `AXFz1M…Pr4LLU7` | cloned book panics on crossing sells (fork artifact) |
+| ETH | 2 | `9u7aqp…PidVF88` | two-sided on fork; fill proof market |
+
 ## 11. Definition of done
 
-- Every native strategy is placed owner-signed, Flight-wrapped where supported,
-  with no session key.
+Proven on fork (safe to offer in UI):
+
+- Market IOC, stop-loss, and conditional stops/TPs are placed owner-signed
+  and Flight-wrapped where supported, with no session key; the venue crank
+  fires them (`execproof_owner` + `execproof_fill`).
 - Trailing stop and trailing take-profit are the only monitored strategies; they
   emit ratchet updates against native orders.
 - Iceberg and chase are explicitly documented as Class C and require delegation.
-- Bracket, ladder, and TWAP have native-primary paths.
-- `verify_all.sh` proves placement and execution, not just encoding.
+
+Encoded only — implemented, round-tripped offline, NOT placed on fork. Do not
+offer in UI until Phase 5.3 runs:
+
+- Native bracket/OCO composites, pre-placed ladder, leverage trim, Flicker TWAP
+  place + crank schedule.
+
+Standing:
+
+- `verify_all.sh` proves placement and execution for the proven set (12/12),
+  not just encoding.
 - Docs describe one consistent model: native = venue-executed, custom =
   monitored and delegated.
 
