@@ -16,3 +16,6 @@ session-*.md
 
 # Local RPC keys and secrets
 .env
+
+# Build output (backend tsc, ui vite)
+dist/
