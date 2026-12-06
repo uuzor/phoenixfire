@@ -61,6 +61,7 @@ if curl -sf -X POST "$FORK_RPC" -H 'Content-Type: application/json' \
   run "exit escalation"    python3 tests/exit_escalation.py
   run "fill reconcile"     python3 tests/fill_reconcile.py
   run "class A ownership"  python3 tests/phoenix_fork.py execproof_owner
+  run "class A fill (ETH)"   python3 tests/phoenix_fork.py execproof_fill
 else
   echo
   echo "== phoenix fork suites ($FORK_RPC) =="

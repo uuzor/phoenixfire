@@ -79,8 +79,9 @@ state, not a protocol step.
   exit escalation            OK   4/4 passed
   fill reconcile             OK   2/2 passed
   class A ownership          OK
+  class A fill (ETH)         OK
 
-suites passed: 11   failed: 0
+suites passed: 12   failed: 0
 ```
 
 ### Builder offline — 19/19
@@ -97,7 +98,7 @@ and `ping_conditional_orders` (official keeper account ordering), and `plan`
 (adapter `Action → NativeIx` routing). The tests assert program id,
 discriminator, and the discriminator-adjacent argument bytes.
 
-### Class A ownership — PROVEN / PROVEN
+### Class A ownership — PROVEN / PROVEN, fill — PROVEN (ETH)
 
 `python3 tests/phoenix_fork.py execproof_owner` (self-cleaning; restores the
 market authority afterwards): owner-signed conditional placement succeeds;
@@ -105,9 +106,14 @@ the owner-signed crank is refused with `Unauthorized: Signer is not the market
 authority` (`IncorrectAuthority`) — venue-owned execution: PROVEN. With the
 fork-only patch (market authority → our crank key) the crank passes auth and
 reaches `Successfully activated selected trader` in the matching engine —
-trigger activation: PROVEN. The IOC leg then fills 0 on the fork's thin cloned
-book while a direct reduce-only sell fills, so the remaining fill step is a
-book-liquidity condition, not an authority or construction gap.
+trigger activation: PROVEN.
+
+`python3 tests/phoenix_fork.py execproof_fill` runs the full chain on ETH,
+whose cloned book has two-sided liquidity: open 1 lot → crossed stop → owner
+crank refused → market-authority crank → position reads 0. Venue-cranked fill:
+PROVEN, deterministically (raises on any unexpected outcome). SOL's cloned
+book is too thin for the conditional IOC leg and BTC's panics — both
+fork-data artifacts, not protocol.
 
 ### Native-first adapter
 
@@ -199,23 +205,24 @@ report a false pass.
    1 << 2`; position authority is `1 << 13`.
 3. **Revocation is two steps.** Re-delegating to the wallet does not clear an
    existing `(owner, session)` permission account. Zero its bits to stop it.
-4. **Stops are conditional orders, and execution is venue-owned.**
-   `PlaceStopLoss` through the legacy account still works, but stop placement,
-   ratcheting and take-profit use `PlacePositionConditionalOrder` against the
-   per-trader `conditional_orders` account. Class A proof
-   (`python3 tests/phoenix_fork.py execproof_owner`, 2026-12-06 rerun) shows:
-   owner-signed placement succeeds; an owner-signed `ExecuteConditionalOrders`
-   is refused with `Unauthorized: Signer is not the market authority`
-   (`IncorrectAuthority`) because the keeper permission must be granted by the
-   market authority, never by the trader. With the fork-only patch (global
-   config market authority → our crank key) the crank passes auth and reaches
-   `Successfully activated selected trader` in the matching engine; the IOC
-   leg then fills 0 on the fork's thin cloned book (`OrderIocMinimumNotMet`
-   even 50% under mark, while a direct reduce-only sell fills and closes).
-   So: the authority constraint is proven on chain, the instruction
-   construction is proven to the matching engine, and the fill itself is a
-   book-liquidity condition. The patch is simulation-only and is restored
-   afterwards; production treats execution as venue-dependent.
+4. **Stops are conditional orders, and execution is venue-owned — fill proven
+   on ETH.** `PlaceStopLoss` through the legacy account still works, but stop
+   placement, ratcheting and take-profit use `PlacePositionConditionalOrder`
+   against the per-trader `conditional_orders` account. Class A proof
+   (`python3 tests/phoenix_fork.py execproof_owner`,
+   `python3 tests/phoenix_fork.py execproof_fill`): owner-signed placement
+   succeeds; an owner-signed `ExecuteConditionalOrders` is refused with
+   `Unauthorized: Signer is not the market authority` (`IncorrectAuthority`)
+   because the keeper permission must be granted by the market authority, never
+   by the trader. With the fork-only patch (global config market authority →
+   our crank key, restored after), the crank fires the crossed stop and the
+   ETH position reads 0 — venue-cranked fill: PROVEN. Per-book notes: SOL's
+   cloned book is too thin (conditional IOC fills 0 while a direct reduce
+   fills), and BTC's cloned book panics on any crossing sell (`fifo_orderbook`
+   — an empty-book fork artifact that leaves the 1-lot BTC long opened by the
+   `multi` probe unclosable on this fork). Book liquidity is a market
+   condition, not an authority or construction gap. The patch is simulation-only
+   and is restored afterwards; production treats execution as venue-dependent.
 5. **A delegate cannot `CancelAll`.** The session key gets
    `Incorrect authority provided`; a resting rung is cancelled by the wallet or
    by the next reduce with `cancel_existing`.
@@ -263,15 +270,12 @@ python3 tests/phoenix_fork.py user
 # 3. Run everything.
 bash verify_all.sh
 
-# 4. Class A ownership proof (self-cleaning; restores the market authority).
+# 4. Class A ownership + fill proofs (self-cleaning; restore the market authority).
 python3 tests/phoenix_fork.py execproof_owner
+python3 tests/phoenix_fork.py execproof_fill
 ```
 
 ## Not verified
 
-- A venue-cranked **fill** of an owner-signed stop/TP. The authority constraint
-  and trigger activation are proven (see finding 4); the fill is a
-  book-liquidity condition that the fork's thin cloned book did not satisfy.
-- BTC/ETH execution beyond the existing SOL coverage. The earlier BTC probe
-  panicked in the cloned orderbook; that is a fork-data artifact.
 - Mainnet slippage and fill probability for target position sizes.
+- BTC execution on a healthy book (the fork's cloned BTC book panics).

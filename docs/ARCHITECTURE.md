@@ -166,11 +166,9 @@ Phoenix's own crank executes the stops and take-profits we place.
 authority or hold a keeper permission **granted by the market authority** — a
 trader can never grant it to themselves or their session key. An owner-signed
 crank is refused on chain with `Unauthorized: Signer is not the market
-authority` (`IncorrectAuthority`); proven on fork by
-`python3 tests/phoenix_fork.py execproof_owner`, which also shows a
-market-authority crank (fork-only global-config patch, restored afterwards)
-passing auth and reaching `Successfully activated selected trader` in the
-matching engine. The builder's `execute_conditional_orders` /
+authority` (`IncorrectAuthority`); on ETH, a market-authority crank (fork-only
+global-config patch, restored afterwards) fires the crossed stop and closes
+the position to 0 — proven on fork by `execproof_owner` + `execproof_fill`. The builder's `execute_conditional_orders` /
 `ping_conditional_orders` commands mirror the official keeper account ordering
 (explicit `market_authority`, permission default = signer iff signer is the
 market authority, else `permission_pda(market_authority, signer)`). Our

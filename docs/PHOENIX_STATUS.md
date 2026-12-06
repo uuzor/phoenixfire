@@ -25,9 +25,9 @@ is available.
 
 The real Phoenix program, SOL market and spline cloned from mainnet through
 Helius (slot ~478,119,238 for the 2026-12-06 run). `verify_all.sh` reports
-**11 suites passed, 0 failed** — 3 Rust builds, 2 offline Python suites, and 6
-fork suites (including the Class A ownership proof). Full rows and errors are
-in `PHOENIX_FORK_RESULTS.md`.
+**12 suites passed, 0 failed** — 3 Rust builds, 2 offline Python suites, and 7
+fork suites (Class A ownership + venue-cranked ETH fill). Full rows and errors
+are in `PHOENIX_FORK_RESULTS.md`.
 
 | Area | Result |
 |---|---|
@@ -53,7 +53,7 @@ in `PHOENIX_FORK_RESULTS.md`.
 | Atomic revoke (delegate back + zero permission bits) | pass |
 | Expired permission / action budget | pass (both enforced on chain) |
 | Multi-market SOL + ETH | pass |
-| `ExecuteConditionalOrders` | venue-owned — owner crank refused (`Signer is not the market authority`); market-authority crank reaches the matching engine (fork-only patch, restored after) |
+| `ExecuteConditionalOrders` | venue-owned — owner crank refused (`Signer is not the market authority`); market-authority crank fires the stop and closes the position on ETH (fork-only patch, restored after) |
 | Builder CLI commands (bracket, multi-limit, TWAP, Flight, permissions, fee claim, keeper, plan) | pass offline round-trip (19/19) |
 | Native-first adapter composites + class/authority decision | pass (18/18 mapping tests) |
 | Permission create/set/revoke through the builder | pass on fork (delegation limits, policy extras) |
@@ -87,15 +87,12 @@ in `PHOENIX_FORK_RESULTS.md`.
 
 ## Next
 
-1. **Venue-cranked fill on a liquid book.** Authority and trigger activation
-   are proven; the remaining step is a crank fill where the cloned book has
-   real counterparty liquidity (mainnet read-only sizing comes first).
-2. **Flicker crank scheduling.** `tools/crank_twap.py` is the scheduler
+1. **Flicker crank scheduling.** `tools/crank_twap.py` is the scheduler
    (`ExecuteTWAPOrder` is permissionless — no signer in its accounts); decide
    the production poll interval and alerting, then run it against the fork TWAP
    lifecycle.
-3. **T+1 fee operations.** `tools/claim_flight_fees.py` + `docs/FLIGHT_FEES.md`
+2. **T+1 fee operations.** `tools/claim_flight_fees.py` + `docs/FLIGHT_FEES.md`
    cover the builder `withdraw_funds` path; run the first real withdrawal and
    record it.
-4. **Mainnet read-only checks.** Liquidity and slippage on target SOL/BTC/ETH
+3. **Mainnet read-only checks.** Liquidity and slippage on target SOL/BTC/ETH
    size before promising an AON stop fills in stress.

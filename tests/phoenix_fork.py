@@ -1579,6 +1579,114 @@ def cmd_execproof_owner():
     print(f"  position: {read_positions(ta)}")
 
 
+def cmd_execproof_fill():
+    """Class A fill proof on a liquid cloned book (ETH; SOL's cloned book is
+    too thin and BTC's panics — both fork-data artifacts, not protocol).
+
+    Owner opens 1 lot, places a crossed conditional stop owner-signed, the
+    owner crank is refused (venue-owned), then a market-authority crank
+    (fork-only global-config patch, restored after) fires the stop and the
+    position reads 0. Raises on any unexpected outcome so verify_all.sh fails
+    loudly. Run: python3 tests/phoenix_fork.py execproof_fill
+    """
+    sym = "ETH"
+    user = keypair("phoenix_user")
+    crank = keypair("phoenix_crank")
+    ta = trader_pda(user.pubkey())
+    m = market(sym)
+    aid = m["asset_id"]
+    fund(crank.pubkey(), 2_000_000_000)
+    _patch_slots((sym,))
+    px = mark_price(sym)
+    print(f"[{sym}] mark: {px}")
+
+    ensure_cond(ta, user)
+    # Start flat on this asset so the fill assertion is exact.
+    have = read_positions(ta).get(aid, 0)
+    if have > 0:
+        cap = price_ticks(px * 0.995, sym)
+        summarize(f"Flatten {sym} ({have} lots)", _reduce(user, ta, have, cap, True, sym))
+        have = read_positions(ta).get(aid, 0)
+    if have != 0:
+        raise RuntimeError(f"cannot start flat on {sym}: {have}")
+
+    summarize(f"Owner opens 1 lot {sym}", _open_one(user, ta, 1, sym))
+    if read_positions(ta).get(aid, 0) != 1:
+        raise RuntimeError(f"{sym} open did not fill")
+
+    cond = derive([b"conditional_orders", bytes(ta)])
+    # Clear a stale leg at index 1 so the assertion below is exact.
+    summarize("Clear stale leg", send([to_ix(build("cancel_conditional_order", {
+        "trader_account": str(ta), "trader_wallet": str(user.pubkey()),
+        "position_authority": str(user.pubkey()), "orderbook": str(m["market"]),
+        "trader_conditional_orders": str(cond),
+        "conditional_order_index": 1, "disable_first": True,
+        "disable_second": True,
+    })[0])], [user], "Clear"))
+
+    trig = int(px * 1.02 * 1_000_000)
+    exe = price_ticks(px * 0.995, sym)
+    summarize("Owner places crossed stop", send([to_ix(build(
+        "place_position_conditional_order", {
+            "payer": str(user.pubkey()), "trader_account": str(ta),
+            "perp_asset_map": str(PERP_ASSET_MAP), "orderbook": str(m["market"]),
+            "spline_collection": str(m["spline"]), "global_trader_index": GTI,
+            "active_trader_buffer": ATB, "trader_wallet": str(user.pubkey()),
+            "trader_conditional_orders": str(cond), "asset_id": aid,
+            "less_trigger_order": {"direction": "less", "side": "ask",
+                "order_kind": "market", "trigger_price": trig,
+                "execution_price": exe},
+            "size_percent": 100,
+        })[0])], [user], "Cond"))
+
+    gc = base64.b64decode(account(GLOBAL_CFG)["data"][0])
+    mauth = Pubkey.from_bytes(bytes(gc[104:136]))
+    owner_ix = to_ix(build("execute_conditional_orders", {
+        "signer": str(user.pubkey()), "market_authority": str(mauth),
+        "trader_account": str(ta), "perp_asset_map": str(PERP_ASSET_MAP),
+        "orderbook": str(m["market"]), "global_trader_index": GTI,
+        "active_trader_buffer": ATB, "conditional_order_index": 1,
+        "direction": "less",
+    })[0])
+    res = send([owner_ix], [user], "OwnerExecute")
+    err = str(res.get("error") or res.get("err") or "")
+    if "not the market authority" not in err and "IncorrectAuthority" not in err:
+        raise RuntimeError(f"owner crank was NOT refused: {err[:200]}")
+    print("  venue-owned execution: PROVEN")
+
+    gc_raw = bytearray(base64.b64decode(account(GLOBAL_CFG)["data"][0]))
+    gc_raw[104:136] = bytes(crank.pubkey())
+    info = account(GLOBAL_CFG)
+    rpc("surfnet_setAccount", [str(GLOBAL_CFG), {"data": bytes(gc_raw).hex(),
+        "owner": info["owner"], "lamports": info["lamports"], "executable": False}])
+    try:
+        crank_ix = to_ix(build("execute_conditional_orders", {
+            "signer": str(crank.pubkey()), "market_authority": str(crank.pubkey()),
+            "trader_account": str(ta), "perp_asset_map": str(PERP_ASSET_MAP),
+            "orderbook": str(m["market"]), "global_trader_index": GTI,
+            "active_trader_buffer": ATB, "conditional_order_index": 1,
+            "direction": "less",
+        })[0])
+        res2 = send([crank_ix], [crank], "MarketAuthorityCrank")
+        err2 = str(res2.get("error") or res2.get("err") or "")
+        if err2:
+            raise RuntimeError(f"market-authority crank failed: {err2[:300]}")
+        print(f"  crank sig: {res2.get('sig')}")
+    finally:
+        info3 = account(GLOBAL_CFG)
+        gc3 = bytearray(base64.b64decode(info3["data"][0]))
+        gc3[104:136] = bytes(mauth)
+        rpc("surfnet_setAccount", [str(GLOBAL_CFG), {"data": bytes(gc3).hex(),
+            "owner": info3["owner"], "lamports": info3["lamports"], "executable": False}])
+        print(f"  market_authority restored: {mauth}")
+
+    after = read_positions(ta).get(aid, 0)
+    print(f"  {sym} position after crank: {after}")
+    if after != 0:
+        raise RuntimeError(f"crank did not close the {sym} position")
+    print("  venue-cranked fill: PROVEN")
+
+
 if __name__ == "__main__":
     {
         "register": cmd_register, "probe": cmd_probe, "stop": cmd_stop,
@@ -1590,5 +1698,5 @@ if __name__ == "__main__":
         "atomic": cmd_atomic, "loop": cmd_loop, "crossed": cmd_crossed,
         "execproof": cmd_execproof, "tploop": cmd_tploop, "reduce": cmd_reduce,
         "open": cmd_open, "orphan": cmd_orphan, "fire": cmd_fire, "fresh": cmd_fresh, "ioc": cmd_ioc, "multi": cmd_multi,
-        "execproof_owner": cmd_execproof_owner,
+        "execproof_owner": cmd_execproof_owner, "execproof_fill": cmd_execproof_fill,
     }[sys.argv[1] if len(sys.argv) > 1 else "register"]()

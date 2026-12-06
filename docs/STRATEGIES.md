@@ -107,10 +107,11 @@ Run `cargo test -p strategy_engine -p phoenix_adapter` and
 
 ## Open items
 
-1. **Venue execution is venue-owned (proven).** `execproof_owner` shows the
-   owner crank refused (`Signer is not the market authority`) and a
-   market-authority crank (fork-only patch, restored after) reaching the
-   matching engine. The remaining step is a crank **fill** on a liquid book.
+1. **Venue execution proven, including the fill.** `execproof_owner` shows the
+   owner crank refused (`Signer is not the market authority`); `execproof_fill`
+   runs the full chain on ETH (open → crossed stop → crank → position 0).
+   Per-book note: SOL's cloned book is too thin for the conditional leg and
+   BTC's panics — fork-data artifacts, not protocol.
 2. **Fork staleness.** Surfpool outruns the cloned oracle, so the harness
    rewrites `last_update_slot` (anchored to the live fork slot). This is test
    scaffolding, not a protocol step.

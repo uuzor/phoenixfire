@@ -51,7 +51,7 @@ The distinction that matters operationally:
 |---|---|---|---|---|---|---|---|
 | Market IOC | A | Phoenix | No | None | `place_market_order` | ✅ | 🟢 fork |
 | Limit / post-only | A | Phoenix | No | None | `place_limit_order` | ✅ / ❌ post-only | 🟡 bootstrap |
-| Stop-loss | A | Phoenix crank | No | None | `place_stop_loss` | ✅ | 🟢 place; fire to confirm |
+| Stop-loss | A | Phoenix crank | No | None | `place_stop_loss` | ✅ | 🟢 place + crank fill (ETH) |
 | Take-profit / conditional | A | Phoenix crank | No | None | `place_position_conditional_order` | ✅ pending T+1 | 🟡 manual |
 | Bracket / OCO | A | Phoenix | No | None | **`place_limit_order_with_conditionals` / `place_attached_conditional_order`** | ✅ | 🔵 custom fallback only |
 | Ladder (pre-placed) | A | Phoenix | No | None | **`place_multi_limit_order`** | ✅ | 🔵 custom only |
@@ -328,11 +328,10 @@ so product and tests share one encoder.
 
 ## 9. Risks and unknowns
 
-1. **Venue cranking is settled as venue-owned.** Proven on fork: only the
-   market authority (or its keeper) can crank `ExecuteConditionalOrders`; the
-   keeper permission is granted by the market authority, never the trader.
-   Owner placement + market-authority trigger activation are demonstrated
-   (`execproof_owner`); the remaining fill step is a book-liquidity condition.
+1. **Venue cranking is settled and the fill is proven.** Only the market
+   authority (or its keeper) can crank `ExecuteConditionalOrders`, and the
+   full chain — placement, refusal, crank, fill to 0 — runs green on ETH
+   (`execproof_owner` + `execproof_fill`).
 2. **Post-only gets no Flight fee.** Iceberg/chase will not accrue builder fees
    while post-only.
 3. **Conditional fees are pending, not direct.** Fee accounting needs a claim
@@ -395,9 +394,10 @@ so product and tests share one encoder.
 - **Phase 4:** done. The signer compiles every intent through `phoenix_adapter`
   via the builder `plan` command and refuses plans demanding an authority it
   lacks; `symbol`/`side` per intent give short-side and multi-asset support.
-- **Phase 5 (partial):** `verify_all.sh` plus `execproof_owner` on the fork.
-  Class A ownership is proven: owner placement succeeds, owner crank is refused
-  (`Signer is not the market authority`), and a market-authority crank
-  (fork-only patch, restored after) reaches the matching engine. The remaining
-  open item is a venue-cranked **fill** on a liquid book, plus native composite
-  / Flicker TWAP placement runs on the fork.
+- **Phase 5:** done. `verify_all.sh` reports **12 suites passed, 0 failed**.
+  Class A is proven on the fork including the fill: owner placement succeeds,
+  owner crank is refused (`Signer is not the market authority`), and a
+  market-authority crank (fork-only patch, restored after) fires the crossed
+  stop and closes the ETH position to 0 (`execproof_owner` + `execproof_fill`).
+  SOL's cloned book is too thin for the conditional leg and BTC's panics —
+  fork-data artifacts, not protocol gaps.
