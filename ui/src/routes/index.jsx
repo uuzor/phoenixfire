@@ -1,0 +1,69 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+import BrandMark from "@/components/layout/BrandMark";
+import FeatureGrid from "@/components/landing/FeatureGrid";
+import Hero from "@/components/landing/Hero";
+import LandingNav from "@/components/landing/LandingNav";
+
+export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Stratium — Perpetual futures terminal" },
+      {
+        name: "description",
+        content:
+          "Stratium is a paper-trading terminal for perpetual futures: six markets, a live order book and one-tap leverage.",
+      },
+    ],
+  }),
+  component: LandingPage,
+});
+
+function LandingPage() {
+  return (
+    <div className="min-h-screen bg-[#0a0a0a] text-white">
+      <LandingNav />
+      <Hero />
+      <FeatureGrid />
+
+      <section className="border-b border-white/[0.06]">
+        <div className="mx-auto w-full max-w-[1200px] px-5 py-16 md:px-8 md:py-20">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-white/[0.08] bg-[#0c0c0c] p-6 md:flex-row md:items-center md:p-10">
+            <div>
+              <h2 className="text-[clamp(1.6rem,3.4vw,2.2rem)] font-semibold leading-tight tracking-tight">
+                Take your first position.
+              </h2>
+              <p className="mt-2 max-w-[46ch] text-[13.5px] leading-relaxed text-white/45">
+                Open the terminal, pick a market and place a paper trade in seconds.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/trade"
+                className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[12.5px] font-semibold text-black transition-colors hover:bg-white/90"
+              >
+                Continue to app
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                to="/pot"
+                className="inline-flex items-center rounded-full border border-white/15 px-5 py-3 text-[12.5px] text-white/80 transition-colors hover:border-white/30 hover:text-white"
+              >
+                See the pot
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer className="mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-5 py-8 text-[11.5px] text-white/30 sm:flex-row sm:items-center sm:justify-between md:px-8">
+        <div className="flex items-center gap-2">
+          <BrandMark className="h-4 w-4" />
+          <span>Stratium</span>
+        </div>
+        <p>Demo markets and a paper wallet. No real funds are ever at risk.</p>
+      </footer>
+    </div>
+  );
+}

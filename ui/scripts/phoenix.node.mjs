@@ -1,0 +1,309 @@
+// Phoenix execution layer: build owner-signed instructions with the Rise TS
+// SDK, Flight-wrap where supported, convert to web3.js, and send with the
+// connected Solflare wallet.
+//
+// Mirrors the backend's phoenix_adapter routing (Action -> NativeIx +
+// authority), but builds with the TS SDK directly in the browser:
+//   market / limit / stop / take-profit  -> owner-signed, Flight-wrapped
+//   post-only limit                      -> owner-signed, native (never wrapped)
+//   conditional legs                     -> owner-signed placement; the venue
+//                                           crank fires them (never self-crank)
+//   trailing / iceberg / chase           -> need a delegated session key; this
+//                                           module builds the delegation, the
+//                                           session service runs the loop
+//
+// Nothing here holds a key. The wallet signs; the server never sees one.
+
+import {
+  createPhoenixClient,
+  Side,
+  Direction,
+  OrderFlags,
+  StopLossOrderKind,
+  getPhoenixPermissionAddress,
+  buildCreatePermissionIx,
+  buildSetPermissionIx,
+} from "@ellipsis-labs/rise";
+import {
+  Connection,
+  PublicKey,
+  TransactionInstruction,
+  TransactionMessage,
+  VersionedTransaction,
+  ComputeBudgetProgram,
+} from "@solana/web3.js";
+import { Buffer } from "buffer";
+import { MAINNET_RPC_URL, CLUSTER } from "../src/lib/network.js";
+
+export const BUILDER = {
+  authority: "snKHARzz6duNqmDyj7zVP6rvqCYNcD7TGGPXirAUoPm",
+  pdaIndex: 0,
+  subaccountIndex: 0,
+};
+export const BUILDER_FEE_BPS = 10;
+export const PHOENIX_API_URL = "https://perp-api.phoenix.trade";
+
+// STOP_LOSS (1<<2) | POSITION_AUTHORITY (1<<13): scoped session permission.
+export const SESSION_PERMISSION_BITS = (1n << 2n) | (1n << 13n);
+
+let flightClient = null;
+let plainClient = null;
+let marketsCache = null;
+
+function makeClient(withFlight) {
+  const config = {
+    apiUrl: PHOENIX_API_URL,
+    rpcUrl: MAINNET_RPC_URL,
+    exchangeMetadata: { stream: false },
+  };
+  if (withFlight) {
+    config.flight = {
+      builderAuthority: BUILDER.authority,
+      builderPdaIndex: BUILDER.pdaIndex,
+      builderSubaccountIndex: BUILDER.subaccountIndex,
+    };
+  }
+  return createPhoenixClient(config);
+}
+
+export function getFlightClient() {
+  if (!flightClient) flightClient = makeClient(true);
+  return flightClient;
+}
+
+export function getPlainClient() {
+  if (!plainClient) plainClient = makeClient(false);
+  return plainClient;
+}
+
+// Session service key the UI may delegate to (operator-configured). A pubkey
+// is public, so VITE_ is safe. Unset = delegation UI explains the service is
+// not configured instead of building a broken transaction.
+export const SESSION_PUBKEY =
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_SESSION_PUBKEY) || null;
+
+export function getConnection() {
+  return new Connection(MAINNET_RPC_URL, "confirmed");
+}
+
+export async function ensureMarkets() {
+  if (!marketsCache) {
+    const client = getFlightClient();
+    const snapshot = await client.exchange.ready();
+    marketsCache = snapshot.markets;
+  }
+  return marketsCache;
+}
+
+export async function marketParams(symbol) {
+  try {
+    const markets = await ensureMarkets();
+    const m = markets.find((x) => x.symbol === symbol);
+    if (m) return { tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals };
+  } catch {
+    // Fall through to the static registry.
+  }
+  const { marketBySymbol } = await import("@/lib/markets");
+  const m = marketBySymbol(`${symbol}-PERP`);
+  return { tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals };
+}
+
+// long entry = Bid, long exit = Ask; short entry = Ask, short exit = Bid.
+export function exitSide(side) {
+  return side === "long" ? Side.Ask : Side.Bid;
+}
+
+export function entrySide(side) {
+  return side === "long" ? Side.Bid : Side.Ask;
+}
+
+const toStr = (v) => (typeof v === "string" ? v : String(v));
+
+export async function buildMarketOrder({ authority, symbol, side, direction = "entry", baseUnits, reduceOnly = false }) {
+  const client = getFlightClient();
+  const packet = await client.orderPackets.buildMarketOrderPacket({
+    symbol,
+    side: direction === "entry" ? entrySide(side) : exitSide(side),
+    baseUnits: toStr(baseUnits),
+    ...(reduceOnly ? { orderFlags: OrderFlags.ReduceOnly, cancelExisting: true } : {}),
+  });
+  return client.ixs.buildPlaceMarketOrder({
+    authority,
+    symbol,
+    orderPacket: packet,
+    traderPdaIndex: 0,
+  });
+}
+
+export async function buildLimitOrder({ authority, symbol, side, direction = "entry", priceUsd, baseUnits, postOnly = false, reduceOnly = false }) {
+  const client = postOnly ? getPlainClient() : getFlightClient();
+  const packet = await client.orderPackets.buildLimitOrderPacket({
+    symbol,
+    side: direction === "entry" ? entrySide(side) : exitSide(side),
+    priceUsd: toStr(priceUsd),
+    baseUnits: toStr(baseUnits),
+  });
+  if (postOnly) {
+    return client.ixs.buildPlacePostOnlyOrder({
+      authority,
+      symbol,
+      orderPacket: packet,
+      traderPdaIndex: 0,
+    });
+  }
+  return client.ixs.buildPlaceLimitOrder({
+    authority,
+    symbol,
+    orderPacket: packet,
+    traderPdaIndex: 0,
+    ...(reduceOnly ? { reduceOnly: true } : {}),
+  });
+}
+
+// kind: "stop" | "take-profit". Direction/side mirror phoenix_adapter:
+// long stop = less/ask, long TP = greater/ask, short stop = greater/bid,
+// short TP = less/bid. Market IOC legs, whole position by default.
+export async function buildConditionalOrder({
+  authority,
+  symbol,
+  kind,
+  side,
+  triggerPriceTicks,
+  executionPriceTicks = null,
+  sizePercent = 100,
+}) {
+  const client = getFlightClient();
+  const isLong = side === "long";
+  const greater = kind === "take-profit" ? isLong : !isLong;
+  const leg = {
+    triggerDirection: greater ? Direction.GreaterThan : Direction.LessThan,
+    tradeSide: exitSide(side),
+    orderKind: StopLossOrderKind.IOC,
+    triggerPrice: BigInt(triggerPriceTicks),
+    ...(executionPriceTicks != null ? { executionPrice: BigInt(executionPriceTicks) } : {}),
+  };
+  return client.ixs.buildPlacePositionConditionalOrder({
+    authority,
+    symbol,
+    ...(greater ? { greaterTriggerOrder: leg } : { lessTriggerOrder: leg }),
+    sizePercent,
+    traderPdaIndex: 0,
+  });
+}
+
+export async function buildCancelAll({ authority, symbol }) {
+  return getFlightClient().ixs.buildCancelAll({
+    authority,
+    symbol,
+    traderPdaIndex: 0,
+  });
+}
+
+export async function cancelLeg({ authority, symbol, index, direction }) {
+  // Server-resolved via the Phoenix API (orderbook/spline/conditional
+  // accounts), then wallet-signed like everything else.
+  const client = getFlightClient();
+  const out = await client.api.orders().cancelConditionalOrder({
+    authority,
+    symbol,
+    conditionalOrderIndex: index,
+    executionDirection: direction === "greater" ? "greater_than" : "less_than",
+    traderPdaIndex: 0,
+  });
+  if (!Array.isArray(out) || out.length === 0) {
+    throw new Error("Phoenix API returned no cancel instruction");
+  }
+  return out;
+}
+
+// Owner-signed delegation for Class B/C: DelegateTrader + create/set the
+// scoped permission (STOP_LOSS | POSITION_AUTHORITY, expiry, action budget)
+// in one transaction. The wallet signs; the session key never touches this.
+export async function buildSessionAuthorization({ authority, sessionKey, expiresAt, actions }) {
+  const client = getFlightClient();
+  const permissionPda = await getPhoenixPermissionAddress(authority, sessionKey);
+  const delegateIx = await client.ixs.buildDelegateTrader({
+    traderWallet: authority,
+    traderPdaIndex: 0,
+    traderSubaccountIndex: 0,
+    newPositionAuthority: sessionKey,
+  });
+  const createIx = buildCreatePermissionIx({
+    payer: authority,
+    permissionAuthority: authority,
+    delegatedKey: sessionKey,
+    permissionPda,
+  });
+  const setIx = buildSetPermissionIx({
+    permissionAuthority: authority,
+    delegatedKey: sessionKey,
+    permissionPda,
+    permission: SESSION_PERMISSION_BITS,
+    expiresAtTimestamp: BigInt(expiresAt),
+    allowedSignerActions: BigInt(actions),
+  });
+  return [delegateIx, createIx, setIx];
+}
+
+// kit-style ix ({ programAddress, accounts: [{address, role}], data }) ->
+// web3.js TransactionInstruction. Roles: 0 readonly, 1 writable,
+// 2 readonly-signer, 3 writable-signer.
+export function kitToWeb3(ix) {
+  return new TransactionInstruction({
+    programId: new PublicKey(ix.programAddress),
+    keys: (ix.accounts ?? []).map((a) => ({
+      pubkey: new PublicKey(a.address),
+      isSigner: a.role === 2 || a.role === 3,
+      isWritable: a.role === 1 || a.role === 3,
+    })),
+    data: Buffer.from(ix.data),
+  });
+}
+
+export function isFlightWrapped(ix) {
+  return String(ix.programAddress) === "F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W";
+}
+
+// 1.4M compute units: the harness-verified budget for Flight-wrapped
+// placements (the default 200k budget fails with "Computational budget
+// exceeded"). Applied to every transaction this app sends.
+export const COMPUTE_UNIT_LIMIT = 1_400_000;
+
+export function withBudget(ixs) {
+  return [budgetIx(), ...ixs.map(kitToWeb3)];
+}
+
+export function budgetIx() {
+  return ComputeBudgetProgram.setComputeUnitLimit({ units: COMPUTE_UNIT_LIMIT });
+}
+
+export async function sendWithWallet({ wallet, ixs, connection = null }) {
+  const conn = connection ?? getConnection();
+  const { blockhash } = await conn.getLatestBlockhash("confirmed");
+  const message = new TransactionMessage({
+    payerKey: wallet.publicKey,
+    recentBlockhash: blockhash,
+    instructions: withBudget(ixs),
+  }).compileToV0Message();
+  const signed = await wallet.signTransaction(new VersionedTransaction(message));
+  const sig = await conn.sendRawTransaction(signed.serialize(), {
+    skipPreflight: false,
+    preflightCommitment: "confirmed",
+  });
+  await conn.confirmTransaction(sig, "confirmed");
+  return sig;
+}
+
+export function estimateBuilderFeeUsd(notionalUsd) {
+  return (Number(notionalUsd) || 0) * (BUILDER_FEE_BPS / 10_000);
+}
+
+export function feeInfo(kind) {
+  if (kind === "direct")
+    return { label: "Builder fee · direct", detail: `${BUILDER_FEE_BPS} bps on fill, settled immediately` };
+  if (kind === "t1")
+    return { label: "Builder fee · T+1", detail: `${BUILDER_FEE_BPS} bps, claimed next day via withdraw_funds` };
+  return { label: "No builder fee", detail: "Flight does not wrap this path" };
+}
+
+export { CLUSTER };

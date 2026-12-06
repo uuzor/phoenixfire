@@ -1,0 +1,100 @@
+import { useMemo, useState } from "react";
+import { Crosshair, Eraser, LineChart, Magnet, Maximize2, PenLine, Ruler } from "lucide-react";
+import CandleChart from "@/components/trade/CandleChart";
+import { useMarket } from "@/components/market/MarketContext";
+import { TIMEFRAMES, candlesFor } from "@/data/demo";
+
+const RANGES = ["1D", "7D", "30D", "All"];
+const RANGE_SLICE = { "1D": 0.25, "7D": 0.45, "30D": 0.7, All: 1 };
+
+const TOOLS = [
+  { Icon: Crosshair, label: "Crosshair" },
+  { Icon: PenLine, label: "Trend line" },
+  { Icon: Ruler, label: "Measure" },
+  { Icon: Magnet, label: "Magnet" },
+  { Icon: Eraser, label: "Clear drawings" },
+];
+
+export default function ChartPanel() {
+  const { market } = useMarket();
+  const [timeframe, setTimeframe] = useState("15m");
+  const [range, setRange] = useState("All");
+
+  const candles = useMemo(() => {
+    const all = candlesFor(timeframe, market);
+    const slice = RANGE_SLICE[range] ?? 1;
+    return all.slice(Math.floor(all.length * (1 - slice)));
+  }, [timeframe, range, market]);
+
+  return (
+    <section className="flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c]">
+      <div className="flex items-center gap-0.5 border-b border-white/[0.06] px-2 py-1.5">
+        {TIMEFRAMES.map((tf) => (
+          <button
+            key={tf.key}
+            type="button"
+            onClick={() => setTimeframe(tf.key)}
+            className={`rounded-md px-2.5 py-1 text-[11.5px] transition-colors ${
+              timeframe === tf.key ? "bg-white/[0.08] text-white" : "text-white/45 hover:text-white"
+            }`}
+          >
+            {tf.key}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-0.5 text-white/35">
+          <button
+            type="button"
+            aria-label="Indicators"
+            className="grid h-7 w-7 place-items-center rounded-md hover:bg-white/[0.06] hover:text-white"
+          >
+            <LineChart className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Expand chart"
+            className="grid h-7 w-7 place-items-center rounded-md hover:bg-white/[0.06] hover:text-white"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-9 shrink-0 flex-col items-center gap-0.5 border-r border-white/[0.06] py-2">
+          {TOOLS.map(({ Icon, label }) => (
+            <button
+              key={label}
+              type="button"
+              aria-label={label}
+              className="grid h-7 w-7 place-items-center rounded-md text-white/35 transition-colors hover:bg-white/[0.06] hover:text-white"
+            >
+              <Icon className="h-3.5 w-3.5" />
+            </button>
+          ))}
+        </div>
+
+        <div className="h-[320px] min-w-0 flex-1 px-1 pt-2 md:h-[400px]">
+          <CandleChart candles={candles} dp={market.dp} />
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1 border-t border-white/[0.06] px-2 py-1.5">
+        {RANGES.map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => setRange(item)}
+            className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+              range === item ? "bg-white/[0.08] text-white" : "text-white/40 hover:text-white"
+            }`}
+          >
+            {item}
+          </button>
+        ))}
+        <span className="tnum ml-auto text-[10.5px] text-white/30">
+          {market.symbol} · Perpetual
+        </span>
+      </div>
+    </section>
+  );
+}
