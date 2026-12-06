@@ -3,11 +3,11 @@
 Full 136-instruction map from the published fixtures. Samples recent program
 transactions and reports, per instruction, how many distinct fee payers appear.
 """
-import json, sys, time, urllib.error, urllib.request
+import json, os, sys, time, urllib.error, urllib.request
 from collections import Counter, defaultdict
 
 PHX = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
-RPC = "https://api.mainnet-beta.solana.com"
+RPC = os.environ.get("HELIUS_RPC_URL", "https://api.mainnet-beta.solana.com")
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 TARGET = {"ExecuteStopLoss", "ExecuteConditionalOrders", "PingConditionalOrders",
           "UncrossCrank", "PlaceStopLoss", "CancelStopLoss", "ForceCancelStopLoss",

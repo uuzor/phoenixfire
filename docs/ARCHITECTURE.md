@@ -1,9 +1,12 @@
 # Architecture
 
-Automated exit strategies for Phoenix perpetuals. The product adds the two
-things Phoenix does not ship — a **trailing stop** and a **trailing
-take-profit** — on top of Phoenix's native order types, and executes them
-through a delegated session key. The user's wallet keeps withdrawal authority.
+Native-first automation for Phoenix perpetuals. Every strategy Phoenix ships —
+market, limit, stop-loss, take-profit, bracket/OCO, ladder, and leverage trim —
+is mapped to the native instruction rather than reimplemented. The product adds
+only what the venue lacks: a **trailing stop** and **trailing take-profit**
+(hybrid, moved by a scoped session key), plus **iceberg** and **chase**
+(client-executed). TWAP uses Flicker's native schedule. The user's wallet keeps
+withdrawal authority; native placements are user-signed with no delegation.
 
 Phoenix program: `EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih`.
 
@@ -86,16 +89,40 @@ it. It rejects zero price, future timestamps, stale feeds and wide confidence
 bands. The engines also ignore a zero price internally, so a missing oracle can
 never produce an action.
 
-## 3. Native vs. our strategies
+## 3. Native-first strategy classes
 
-Phoenix-native order types are mapped, never reimplemented. Only the trailing
-behaviour and the extended engines are ours. The full table is in
-[STRATEGIES.md](STRATEGIES.md); the short version:
+Classification is by **who owns execution after placement**. Native is always
+primary; custom engines exist only where Phoenix/Flicker has no equivalent, and
+the in-repo bracket/ladder/TWAP engines are kept only as fallbacks.
 
-- **Native:** market/IOC, limit/post-only, fixed stop-loss/stop-limit, fixed
-  take-profit/conditional/OCO, TWAP, cancels, leverage trim.
-- **Ours:** trailing stop ratchet, trailing take-profit, iceberg, chase, ladder
-  sizing, TWAP schedule, auto-leverage policy.
+| Class | Who executes | Monitor | Delegation |
+|---|---|---|---|
+| **A. Venue-executed** | Phoenix (Flicker for TWAP) | No | None — the user signs |
+| **B. Hybrid** | Phoenix executes each resting order; we replace it | Yes | Scoped session key |
+| **C. Client-executed** | Our loop composes primitives | Yes | Scoped session key |
+
+- **Native (Class A):** market/IOC, limit/post-only, fixed stop-loss/stop-limit,
+  fixed take-profit/conditional, bracket/OCO via
+  `PlaceLimitOrderWithConditionals` / `PlaceAttachedConditionalOrder`, ladder via
+  `PlaceMultiLimitOrder`, leverage trim via `WithdrawToTargetLeverage`, and
+  cancels.
+- **Flicker (Class A):** TWAP via `PlaceTWAPOrder` / `ExecuteTWAPOrder` /
+  `CancelTWAPOrder`. This is not a Phoenix instruction and Flight does not wrap
+  it.
+- **Ours (Classes B/C):** trailing stop ratchet, trailing take-profit, iceberg,
+  chase. Ladder sizing and leverage policy remain ours as decisions.
+
+The full matrix is in [STRATEGIES.md](STRATEGIES.md).
+
+### Flight wrapping
+
+Class A placements that Flight supports are wrapped through
+`F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W` with builder authority
+`snKHARzz6duNqmDyj7zVP6rvqCYNcD7TGGPXirAUoPm` (PDA `0`, subaccount `0`).
+Owner-signed wrapping omits `root_authority`; position-authority-signed wrapping
+(Classes B/C) must set it. Post-only, cancels, account creation,
+delegation/permissions, Flicker TWAP, and leverage trim are not wrapped.
+Conditional/resting fill fees pend T+1 and are claimed separately.
 
 ## 4. Trailing stop
 
@@ -196,22 +223,27 @@ The signer is the boundary that refuses unsafe intents. It enforces:
 - **No main IDL.** Instruction layouts come from the published SDK encoders and
   on-chain behaviour, not a Phoenix IDL.
 - **Fork, not mainnet.** The Surfpool fork outruns the cloned oracle, so the
-  harness rewrites `last_update_slot` before any order. That is test scaffolding,
+  harness rewrites `last_update_slot` before any order. The rewrite window is
+  anchored to the live fork slot, not a fixed range. That is test scaffolding,
   not a protocol step.
 - **BTC market on the fork** panics in the cloned orderbook (no liquidity); the
   behaviour is a fork artifact, not a program error.
 - **Adapter/runtime unification** and **short-side signer support** are the next
-  integration items.
+  integration items. The adapter now carries the native-first composites and the
+  class/authority decision; the runtime still encodes through the builder CLI.
+- **Flicker crank ownership.** TWAP only advances when someone calls
+  `ExecuteTWAPOrder`; be explicit about who does.
 
 ## The product claim
 
-> Automated trailing stops and advanced exit strategies for Phoenix Perps, using
-> native conditional orders and position-authority delegation. Users onboard,
-> fund and open positions through the normal Phoenix/Flight flow, then delegate
-> position authority to a session key. Our engine manages the exits: trailing
-> stop with ratchet, trailing take-profit, and the extended engines. The session
-> key can trade but cannot withdraw collateral. Stop execution is performed by
-> Phoenix's crank, not by us.
+> Native-first automation for Phoenix Perps. Every order type Phoenix ships is
+> mapped to the venue instruction, not reimplemented; native placements are
+> user-signed and, where supported, Flight-wrapped so the builder fee is
+> attached. The only monitored strategies are a trailing stop and trailing
+> take-profit, which keep replacing a native order through a scoped session key.
+> Iceberg and chase are client-executed and documented as such. TWAP runs on
+> Flicker's native schedule. The session key can trade but cannot withdraw
+> collateral.
 
 Do not call the delegation "reduce-only" or "time-limited": `DelegateTrader` has
 no expiry and no action budget. If you need those, use a permission account and

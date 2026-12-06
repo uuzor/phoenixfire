@@ -217,11 +217,18 @@ class Signer:
             if drift_bps > self.policy.exit_max_slippage_bps:
                 return self._deny(f"mark drifted {drift_bps:.0f}bps from reference")
 
-        # Delegated entrypoint when a permission account grants the session key
-        # position authority (1<<13); the trader wallet stays cold. Otherwise the
-        # signer must be the trader wallet itself.
-        delegated = (self.kp.pubkey() != self.trader_wallet.pubkey()
-                     and h.account(str(self.permission)) is not None)
+        # Use the delegated entrypoint only when a permission account actually
+        # grants this session POSITION_AUTHORITY and is neither expired nor out
+        # of actions. A leftover zero-bit account (e.g. after a partial revoke)
+        # must not shadow the still-valid position-authority delegation.
+        perm = h.permission_state(self.trader_wallet.pubkey(), self.kp.pubkey())
+        usable = (
+            perm is not None
+            and bool(perm[0] & h.POSITION_AUTHORITY)
+            and perm[1] > time.time()
+            and perm[2] != 0
+        )
+        delegated = self.kp.pubkey() != self.trader_wallet.pubkey() and usable
         if delegated:
             payload = {"trader": str(self.trader_wallet.pubkey()),
                        "trader_wallet": str(self.kp.pubkey()),

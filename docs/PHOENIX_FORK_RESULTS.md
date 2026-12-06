@@ -1,7 +1,8 @@
 # Phoenix fork results
 
 Current validation of the Phoenix automation stack against a Surfpool mainnet
-fork. Run date: **2026-12-05**. Fork slot at bootstrap: **~477,907,700**.
+fork. Run date: **2026-12-06**. Fork slot at bootstrap: **~478,119,238**.
+Upstream RPC: Helius mainnet (key in gitignored `.env`; never committed).
 
 ## Toolchain
 
@@ -16,8 +17,9 @@ fork. Run date: **2026-12-05**. Fork slot at bootstrap: **~477,907,700**.
 ## Fork
 
 ```bash
+. ./env.sh
 surfpool start --no-tui --no-studio \
-  -u https://api.mainnet-beta.solana.com --port 8899
+  -u "$HELIUS_RPC_URL" --port 8899
 ```
 
 The real Phoenix program and accounts are cloned; nothing is mocked:
@@ -67,6 +69,7 @@ state, not a protocol step.
   phoenix_ix_builder         OK
 
 == offline python ==
+  builder offline            OK   passed: 14  failed: 0
   watchdog                   OK   5/5 passed
 
 == phoenix fork suites ==
@@ -76,8 +79,37 @@ state, not a protocol step.
   exit escalation            OK   4/4 passed
   fill reconcile             OK   2/2 passed
 
-suites passed: 9   failed: 0
+suites passed: 10   failed: 0
 ```
+
+### Builder offline — 14/14
+
+Every Phase 1 CLI command round-trips against the official encoders:
+`cancel_orders_by_id`, `place_limit_order_with_conditionals`,
+`place_attached_conditional_order`, `place_multi_limit_order`,
+`withdraw_to_target_leverage`, `place_twap_order`, `execute_twap_order`,
+`cancel_twap_order`, `create_twap_account`, owner-signed and
+position-authority-signed `wrap_flight`, plus `create_permission`,
+`set_permission`, and `revoke_permission`. The tests assert program id,
+discriminator, and the discriminator-adjacent argument bytes.
+
+### Native-first adapter
+
+`phoenix_adapter` now compiles the native composites and makes the
+class/authority decision explicit: Class A (venue-executed) is owner-signed and
+needs no delegation; Classes B/C use the scoped position authority. Bracket
+`plan()` emits one `PlaceLimitOrderWithConditionals`; ladder `plan()` emits one
+`PlaceMultiLimitOrder`; the per-leg paths survive as `fallback_plan()`. Mapping
+tests: 17/17.
+
+### Oracle staleness anchoring
+
+The earlier harness rewrote slot fields only in `477_000_000..=478_000_000`.
+Once mainnet advanced past that range, `_patch_slots` silently stopped patching,
+the spline read as soft-stale, and a market order panicked in
+`program-core/math/src/quantities/types.rs` after repeated
+`ORACLE STALENESS` punishments. The window is now anchored to the fork's live
+slot (`cur - 1_000_000 ..= cur + 1_000`), so it does not rot as mainnet advances.
 
 ### Adversarial signer — 17/17
 
@@ -102,6 +134,10 @@ position is empty.
 - Revoking the delegation but leaving the permission account live still allows
   the session key to trade (documented finding).
 - Zeroing the permission bits is what actually stops the session key.
+- The signer now uses the delegated entrypoint only when the permission is
+  actually usable (POSITION_AUTHORITY set, not expired, actions left). A
+  leftover zero-bit account cannot shadow a still-valid delegation, which makes
+  repeated suite runs deterministic.
 
 ### Delegation limits — 5/5
 
@@ -187,7 +223,7 @@ source .venv/bin/activate
 
 # 1. Start the fork (detach it so it outlives the shell).
 setsid nohup surfpool start --no-tui --no-studio \
-  -u https://api.mainnet-beta.solana.com --port 8899 \
+  -u "$HELIUS_RPC_URL" --port 8899 \
   > /tmp/opencode/surfpool.log 2>&1 < /dev/null &
 
 # 2. Build the encoder and seed the lifecycle in order.

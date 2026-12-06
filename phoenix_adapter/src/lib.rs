@@ -8,14 +8,14 @@
 //! produces each one; wiring the SDK in is a mechanical swap behind this enum,
 //! which is why the crate has no Solana dependency and stays unit-testable.
 //!
-//! Authority model (verified against `rise-public`):
-//!   * `PlaceStopLoss`, `CancelStopLoss`, conditional orders, limit/market
-//!     orders, cancels and TWAP accept the **position authority**, i.e. a
-//!     delegated key. `rust/ix/src/place_stop_loss.rs` marks `position_authority`
-//!     as a readonly signer.
+//! Authority model (locked 2026-12-06):
+//!   * **Venue-executed** (Class A): the trader wallet signs placement. No
+//!     delegation, no session key. Phoenix (or Flicker) owns execution after
+//!     that, so no monitor is needed.
+//!   * **Hybrid / client-executed** (Classes B and C): a scoped position
+//!     authority signs ratchets, slices, and cancels.
 //!   * `WithdrawFunds` / `WithdrawToTargetLeverage` require the **trader wallet**
-//!     as a signer (`rust/ix/src/withdraw_funds.rs`, account 3). A delegated key
-//!     can never move funds out, which is the reduce-only guarantee we rely on.
+//!     as a signer, so a delegated key can never move funds out.
 
 use strategy_engine::{Action, Side};
 
@@ -33,6 +33,18 @@ pub enum Authority {
     Wallet,
     /// Delegated position authority. Can trade and manage conditionals.
     Position,
+}
+
+/// Who owns execution for a strategy. This is the load-bearing classification:
+/// it decides whether a session key is needed at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecutionClass {
+    /// Phoenix (or Flicker) owns execution after placement. Owner-signed.
+    Venue,
+    /// Phoenix executes each resting order; we only move it (trailing).
+    Hybrid,
+    /// Our loop composes primitives and must keep running (iceberg, chase).
+    Client,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +82,27 @@ pub enum NativeIx {
         post_only: bool,
         reduce_only: bool,
     },
+    /// `PlaceLimitOrderWithConditionals`: atomic entry + bracket legs.
+    PlaceLimitWithConditionals {
+        price: u64,
+        size_usd: u64,
+        post_only: bool,
+        reduce_only: bool,
+        greater_trigger: Option<u64>,
+        less_trigger: Option<u64>,
+    },
+    /// `PlaceAttachedConditionalOrder`: attach legs to a resting order.
+    PlaceAttachedConditional {
+        price_in_ticks: u64,
+        order_sequence_number: u64,
+        greater_trigger: Option<u64>,
+        less_trigger: Option<u64>,
+    },
+    /// `PlaceMultiLimitOrder`: every ladder rung in one instruction.
+    PlaceMultiLimit {
+        bids: Vec<(u64, u64)>,
+        asks: Vec<(u64, u64)>,
+    },
     CancelOrdersById {
         id: u64,
     },
@@ -84,12 +117,19 @@ pub enum NativeIx {
 }
 
 impl NativeIx {
-    /// Which key must sign this instruction.
-    pub fn required_authority(&self) -> Authority {
-        match self {
-            // Withdrawals are wallet-only. Everything else is position authority.
-            NativeIx::WithdrawToTargetLeverage { .. } => Authority::Wallet,
-            _ => Authority::Position,
+    /// Withdrawals are always wallet-only. Every other instruction can be
+    /// owner-signed (venue-executed) or position-authority-signed (hybrid /
+    /// client-executed).
+    pub fn is_wallet_only(&self) -> bool {
+        matches!(self, NativeIx::WithdrawToTargetLeverage { .. })
+    }
+
+    /// Which key must sign this instruction under a given execution class.
+    pub fn required_authority(&self, class: ExecutionClass) -> Authority {
+        if self.is_wallet_only() || class == ExecutionClass::Venue {
+            Authority::Wallet
+        } else {
+            Authority::Position
         }
     }
 
@@ -105,6 +145,13 @@ impl NativeIx {
             NativeIx::PlaceTwapOrder { .. } => "create_place_twap_order_ix",
             NativeIx::PlaceMarketOrder { .. } => "create_place_market_order_ix",
             NativeIx::PlaceLimitOrder { .. } => "create_place_limit_order_ix",
+            NativeIx::PlaceLimitWithConditionals { .. } => {
+                "create_place_limit_order_with_conditionals_ix"
+            }
+            NativeIx::PlaceAttachedConditional { .. } => {
+                "create_place_attached_conditional_order_ix"
+            }
+            NativeIx::PlaceMultiLimit { .. } => "create_place_multi_limit_order_ix",
             NativeIx::CancelOrdersById { .. } => "create_cancel_orders_by_id_ix",
             NativeIx::CancelAll => "create_cancel_all_ix",
             NativeIx::WithdrawToTargetLeverage { .. } => "create_withdraw_to_target_leverage_ix",
@@ -121,6 +168,8 @@ pub struct Ctx {
     pub subaccount: u8,
     /// Size of the position being managed; `UpdateTrigger` carries no size.
     pub position_size_usd: u64,
+    /// Default execution class for actions that do not imply one themselves.
+    pub execution: ExecutionClass,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,8 +188,8 @@ pub enum AdapterError {
 /// Compile engine intents into native calls.
 pub fn compile(actions: &[Action], ctx: &Ctx) -> Vec<NativeCall> {
     let mut out = vec![];
-    let mut push = |ix: NativeIx| {
-        let authority = ix.required_authority();
+    let mut push = |ix: NativeIx, class: ExecutionClass| {
+        let authority = ix.required_authority(class);
         out.push(NativeCall {
             ix,
             authority,
@@ -148,80 +197,154 @@ pub fn compile(actions: &[Action], ctx: &Ctx) -> Vec<NativeCall> {
         });
     };
     for a in actions {
+        let class = action_class(a, ctx.execution);
         match a {
             // Trailing stop ratchet: replace the native stop.
             Action::UpdateTrigger { trigger } => {
-                push(NativeIx::CancelStopLoss { id: 0 });
-                push(NativeIx::PlaceStopLoss {
-                    trigger: *trigger,
-                    limit: None,
-                    size_usd: ctx.position_size_usd,
-                    reduce_only: true,
-                });
+                push(NativeIx::CancelStopLoss { id: 0 }, class);
+                push(
+                    NativeIx::PlaceStopLoss {
+                        trigger: *trigger,
+                        limit: None,
+                        size_usd: ctx.position_size_usd,
+                        reduce_only: true,
+                    },
+                    class,
+                );
             }
-            Action::ReduceMarket { size_usd } => push(NativeIx::PlaceMarketOrder {
-                size_usd: *size_usd,
-                reduce_only: true,
-            }),
-            Action::IncreaseMarket { size_usd } => push(NativeIx::PlaceMarketOrder {
-                size_usd: *size_usd,
-                reduce_only: false,
-            }),
+            Action::ReduceMarket { size_usd } => push(
+                NativeIx::PlaceMarketOrder {
+                    size_usd: *size_usd,
+                    reduce_only: true,
+                },
+                class,
+            ),
+            Action::IncreaseMarket { size_usd } => push(
+                NativeIx::PlaceMarketOrder {
+                    size_usd: *size_usd,
+                    reduce_only: false,
+                },
+                class,
+            ),
             Action::CancelTrigger { id } => {
-                push(NativeIx::CancelConditionalOrder { id: *id as u64 })
+                push(NativeIx::CancelConditionalOrder { id: *id as u64 }, class)
             }
             Action::PlaceStop {
                 trigger,
                 limit,
                 size_usd,
-            } => push(NativeIx::PlaceStopLoss {
-                trigger: *trigger,
-                limit: *limit,
-                size_usd: *size_usd,
-                reduce_only: true,
-            }),
+            } => push(
+                NativeIx::PlaceStopLoss {
+                    trigger: *trigger,
+                    limit: *limit,
+                    size_usd: *size_usd,
+                    reduce_only: true,
+                },
+                class,
+            ),
             Action::PlaceTakeProfit { trigger, size_usd } => {
-                push(conditional_for(ctx.side, *trigger, *size_usd))
+                push(conditional_for(ctx.side, *trigger, *size_usd), class)
             }
             Action::UpdateTakeProfit { trigger } => {
-                push(NativeIx::CancelConditionalOrder { id: 1 });
-                push(conditional_for(ctx.side, *trigger, ctx.position_size_usd));
+                push(NativeIx::CancelConditionalOrder { id: 1 }, class);
+                push(
+                    conditional_for(ctx.side, *trigger, ctx.position_size_usd),
+                    class,
+                );
             }
             Action::PlaceLimit {
                 price,
                 size_usd,
                 post_only,
                 reduce_only,
-            } => push(NativeIx::PlaceLimitOrder {
-                price: *price,
-                size_usd: *size_usd,
-                post_only: *post_only,
-                reduce_only: *reduce_only,
-            }),
-            Action::CancelOrder { id } => push(NativeIx::CancelOrdersById { id: *id }),
-            Action::CancelAll => push(NativeIx::CancelAll),
+            } => push(
+                NativeIx::PlaceLimitOrder {
+                    price: *price,
+                    size_usd: *size_usd,
+                    post_only: *post_only,
+                    reduce_only: *reduce_only,
+                },
+                class,
+            ),
+            Action::PlaceLimitWithConditionals {
+                price,
+                size_usd,
+                post_only,
+                reduce_only,
+                greater_trigger,
+                less_trigger,
+            } => push(
+                NativeIx::PlaceLimitWithConditionals {
+                    price: *price,
+                    size_usd: *size_usd,
+                    post_only: *post_only,
+                    reduce_only: *reduce_only,
+                    greater_trigger: *greater_trigger,
+                    less_trigger: *less_trigger,
+                },
+                class,
+            ),
+            Action::PlaceAttachedConditional {
+                price_in_ticks,
+                order_sequence_number,
+                greater_trigger,
+                less_trigger,
+            } => push(
+                NativeIx::PlaceAttachedConditional {
+                    price_in_ticks: *price_in_ticks,
+                    order_sequence_number: *order_sequence_number,
+                    greater_trigger: *greater_trigger,
+                    less_trigger: *less_trigger,
+                },
+                class,
+            ),
+            Action::PlaceMultiLimit { bids, asks } => push(
+                NativeIx::PlaceMultiLimit {
+                    bids: bids.clone(),
+                    asks: asks.clone(),
+                },
+                class,
+            ),
+            Action::CancelOrder { id } => push(NativeIx::CancelOrdersById { id: *id }, class),
+            Action::CancelAll => push(NativeIx::CancelAll, class),
             Action::PlaceTwap {
                 total_usd,
                 slices,
                 interval,
                 reduce_only,
-            } => push(NativeIx::PlaceTwapOrder {
-                total_usd: *total_usd,
-                slices: *slices,
-                interval: *interval,
-                reduce_only: *reduce_only,
-            }),
-            Action::CrankConditionalOrders => {
-                push(NativeIx::ExecuteConditionalOrders { match_limit: 100 })
-            }
-            Action::WithdrawToTargetLeverage { target_bps } => {
-                push(NativeIx::WithdrawToTargetLeverage {
+            } => push(
+                NativeIx::PlaceTwapOrder {
+                    total_usd: *total_usd,
+                    slices: *slices,
+                    interval: *interval,
+                    reduce_only: *reduce_only,
+                },
+                class,
+            ),
+            Action::CrankConditionalOrders => push(
+                NativeIx::ExecuteConditionalOrders { match_limit: 100 },
+                class,
+            ),
+            Action::WithdrawToTargetLeverage { target_bps } => push(
+                NativeIx::WithdrawToTargetLeverage {
                     target_bps: *target_bps,
-                })
-            }
+                },
+                class,
+            ),
         }
     }
     out
+}
+
+/// Trailing actions are always hybrid: Phoenix executes the resting order, but
+/// a session key has to move it. Everything else uses the context's class.
+fn action_class(action: &Action, default: ExecutionClass) -> ExecutionClass {
+    match action {
+        Action::UpdateTrigger { .. }
+        | Action::UpdateTakeProfit { .. }
+        | Action::CrankConditionalOrders => ExecutionClass::Hybrid,
+        _ => default,
+    }
 }
 
 fn conditional_for(side: Side, trigger: u64, size_usd: u64) -> NativeIx {

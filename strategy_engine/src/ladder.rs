@@ -1,7 +1,7 @@
 //! Scale-out ladder.
 //!
 //! Sizing is ours (it is venue-independent); execution is native. `plan` emits
-//! one reduce-only limit order per level, which is exactly what Phoenix wants.
+//! one `PlaceMultiLimitOrder`, `fallback_plan` one reduce-only limit per rung.
 
 use crate::types::{mul_bps, Action, Side, BPS};
 
@@ -27,8 +27,29 @@ impl Ladder {
         })
     }
 
-    /// Native placement: one reduce-only limit per rung.
+    /// Native primary: one `PlaceMultiLimitOrder` places every rung.
     pub fn plan(&self) -> Vec<Action> {
+        let rungs: Vec<(u64, u64)> = self
+            .levels
+            .iter()
+            .map(|&(price, pct, _)| (price, mul_bps(self.position, pct as u128)))
+            .filter(|&(_, size)| size > 0)
+            .collect();
+        match self.side {
+            Side::Long => vec![Action::PlaceMultiLimit {
+                bids: vec![],
+                asks: rungs,
+            }],
+            Side::Short => vec![Action::PlaceMultiLimit {
+                bids: rungs,
+                asks: vec![],
+            }],
+        }
+    }
+
+    /// Fallback: one reduce-only limit per rung for venues without a batch
+    /// placement instruction.
+    pub fn fallback_plan(&self) -> Vec<Action> {
         self.levels
             .iter()
             .map(|&(price, pct, _)| Action::PlaceLimit {

@@ -1,9 +1,9 @@
 //! Bracket / OCO.
 //!
-//! Phoenix has this natively (`PlacePositionConditionalOrder` with greater/less
-//! triggers, or `PlaceLimitOrderWithConditionals`). `plan` installs both legs as
-//! native conditional orders; `on_tick` stays as the fallback when a leg is
-//! missing or a self-crank is unavailable.
+//! Native primary: `plan` emits one `PlaceLimitOrderWithConditionals`, which
+//! installs the entry and both legs atomically. `fallback_plan` keeps the old
+//! two-instruction path for venues without the composite. `on_tick` stays as the
+//! self-crank fallback when a leg is missing.
 
 use crate::trail::TrailingStop;
 use crate::types::{mul_bps, Action, Side, BPS};
@@ -18,6 +18,8 @@ pub enum BracketState {
 #[derive(Clone, Debug)]
 pub struct Bracket {
     pub side: Side,
+    /// Entry price. Used by the native entry-with-conditionals instruction.
+    pub entry: u64,
     pub tp: u64,
     pub sl: TrailingStop,
     pub size: u64,
@@ -44,6 +46,7 @@ impl Bracket {
         };
         Ok(Self {
             side,
+            entry,
             tp,
             sl: TrailingStop::new(side, entry, sl_trail_bps, 5, None)?,
             size,
@@ -51,8 +54,25 @@ impl Bracket {
         })
     }
 
-    /// Native placement: stop leg + take-profit leg, both reduce-only.
+    /// Native primary: one `PlaceLimitOrderWithConditionals` installs the
+    /// entry and both legs atomically.
     pub fn plan(&self) -> Vec<Action> {
+        let (greater, less) = match self.side {
+            Side::Long => (Some(self.tp), Some(self.sl.trigger)),
+            Side::Short => (Some(self.sl.trigger), Some(self.tp)),
+        };
+        vec![Action::PlaceLimitWithConditionals {
+            price: self.entry,
+            size_usd: self.size,
+            post_only: false,
+            reduce_only: false,
+            greater_trigger: greater,
+            less_trigger: less,
+        }]
+    }
+
+    /// Fallback for venues without an atomic entry+conditionals instruction.
+    pub fn fallback_plan(&self) -> Vec<Action> {
         vec![
             Action::PlaceStop {
                 trigger: self.sl.trigger,

@@ -8,23 +8,25 @@ Current state of the Phoenix automation stack. For the underlying findings see
 
 | Component | State | Tests |
 |---|---|---|
-| `strategy_engine` — trail, trailing TP, iceberg, chase, ladder, bracket, TWAP, leverage | Pure, deterministic, no I/O | 49 (audit 11, engines 14, fuzz 1, new strategies 23) |
-| `phoenix_adapter` — `Action` → native instruction, authority, subaccount | Mapping contract | 15 |
-| `tools/phoenix_ix_builder` — official `phoenix-rise-ix` encoders | Emits real instruction bytes as JSON | — |
-| `tests/phoenix_fork.py` — fork harness (build, sign, submit, read state) | Working against Surfpool | — |
+| `strategy_engine` — trail, trailing TP, iceberg, chase, ladder, bracket, TWAP, leverage | Pure, deterministic, no I/O; native-first `plan()` for bracket/ladder | 49 (audit 11, engines 14, fuzz 1, new strategies 23) |
+| `phoenix_adapter` — `Action` → native instruction, class/authority, subaccount | Mapping contract; native composites + Flight-aware authority | 17 |
+| `tools/phoenix_ix_builder` — official `phoenix-rise-ix` encoders | Emits real instruction bytes as JSON; all Phase 1 commands | 14 offline round-trips |
+| `tests/phoenix_fork.py` — fork harness (build, sign, submit, read state) | Working against Surfpool; permissions through the builder | integration |
 | `signer/phoenix_signer.py` — session-key policy + signing | Long/SOL exit path | integration |
 | `signer/phoenix_agent.py` — intent-only agent | Holds no key | — |
 | `signer/watchdog.py` — heartbeat + stale-monitor alert | Working | 5 rows |
 
 `cargo test -p strategy_engine -p phoenix_adapter` covers the Rust side;
-`./verify_all.sh` runs the Rust suites plus the Phoenix fork suites when a
-Surfpool RPC is available.
+`python3 tests/builder_offline.py` round-trips every builder command;
+`./verify_all.sh` runs all of it plus the Phoenix fork suites when a Surfpool RPC
+is available.
 
 ## Verified on a mainnet fork
 
-The real Phoenix program, SOL market and spline cloned from mainnet (slot
-~477,907,700 for the 2026-12-05 run). `verify_all.sh` reports **9 suites passed,
-0 failed**. Full rows and errors are in `PHOENIX_FORK_RESULTS.md`.
+The real Phoenix program, SOL market and spline cloned from mainnet through
+Helius (slot ~478,119,238 for the 2026-12-06 run). `verify_all.sh` reports
+**10 suites passed, 0 failed** — 3 Rust builds, 2 offline Python suites, and 5
+fork suites. Full rows and errors are in `PHOENIX_FORK_RESULTS.md`.
 
 | Area | Result |
 |---|---|
@@ -51,6 +53,9 @@ The real Phoenix program, SOL market and spline cloned from mainnet (slot
 | Expired permission / action budget | pass (both enforced on chain) |
 | Multi-market SOL + ETH | pass |
 | `ExecuteConditionalOrders` | **blocked** — third-party crank rejected (`AuthPermissionAuthorityMismatch`) |
+| Builder CLI Phase 1 commands (bracket, multi-limit, TWAP, Flight, permissions) | pass offline round-trip (14/14) |
+| Native-first adapter composites + class/authority decision | pass (17/17 mapping tests) |
+| Permission create/set/revoke through the builder | pass on fork (delegation limits, policy extras) |
 
 ## Constraints
 
@@ -76,12 +81,16 @@ The real Phoenix program, SOL market and spline cloned from mainnet (slot
 
 ## Next
 
-1. **Unify the adapter with the runtime encoder.** Keep `phoenix_adapter` as the
-   single `Action → native` source of truth so the fork harness and production
-   share one mapping.
+1. **Route the runtime signer through the adapter.** Keep `phoenix_adapter` as
+   the single `Action → native` source of truth so the fork harness and
+   production share one mapping and one class/authority decision.
 2. **Wire short-side and multi-asset signer support.** The engines already
    handle both sides; the signer needs the non-SOL market/asset plumbing.
-3. **Settle conditional execution.** Confirm whether a third party can crank;
-   if not, document the venue dependency in the product contract.
-4. **Mainnet read-only checks.** Liquidity and slippage on target SOL/BTC/ETH
+3. **Settle conditional execution.** Confirm whether a third party can crank; if
+   not, document the venue dependency in the product contract.
+4. **Prove Class A end to end.** Fire an owner-signed stop and conditional TP
+   without the fork-only crank-authority patch.
+5. **Flicker crank ownership.** Decide who calls `ExecuteTWAPOrder` in
+   production.
+6. **Mainnet read-only checks.** Liquidity and slippage on target SOL/BTC/ETH
    size before promising an AON stop fills in stress.

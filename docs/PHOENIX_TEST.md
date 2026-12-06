@@ -1,5 +1,13 @@
 # Phoenix: what I tested, and how their strategies compare to ours
 
+> **Correction (2026-12-06):** `PlaceTwapOrder` / `ExecuteTwapOrder` /
+> `CancelTwapOrder` / `CreateTwapAccount` are **Flicker** instructions
+> (`FLickryJ5sBSyBRj7sSzMnsP93jvPxEqNKjvG49q9CEU`), not the Phoenix program.
+> Where this note says "Phoenix native TWAP", read "Flicker native TWAP". See
+> [Analysis.md](../Analysis.md) and [STRATEGIES.md](STRATEGIES.md) for the
+> locked model. The "no Rust toolchain" note below is historical; the toolchain
+> is now installed and the fork suites run.
+
 Read-only. Mainnet RPC, the published instruction fixtures in
 `Ellipsis-Labs/rise-public`, and the SDK source. No keys, nothing signed.
 LiteSVM was **not** run: this environment no longer has a Rust toolchain

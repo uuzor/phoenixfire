@@ -4,11 +4,11 @@ Decodes the 8-byte instruction discriminators from recent Phoenix transactions
 and groups them by fee payer. A permissionless crank shows many distinct payers;
 a backend crank shows one or a handful.
 """
-import json, sys, time, urllib.error, urllib.request
+import json, os, sys, time, urllib.error, urllib.request
 sys.path.insert(0, "/workspace/refs")
 
 PHX = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
-RPC = "https://api.mainnet-beta.solana.com"
+RPC = os.environ.get("HELIUS_RPC_URL", "https://api.mainnet-beta.solana.com")
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 

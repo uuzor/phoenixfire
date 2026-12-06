@@ -13,3 +13,6 @@ __pycache__/
 
 # Harness session transcript exports
 session-*.md
+
+# Local RPC keys and secrets
+.env

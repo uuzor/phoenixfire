@@ -39,6 +39,11 @@ def main():
     s = Signer(position_base_lots=1)
     h.ensure_funded(s.kp)
     h._patch_slots()
+    # Create a live permission account for the session. Without it, revoking
+    # the delegation leaves the key with no authority at all, and the 5a check
+    # would be testing an empty account rather than a stale live permission.
+    h.ensure_permission(s.trader_wallet, s.kp.pubkey(),
+                        h.POSITION_AUTHORITY | h.STOP_LOSS_PERMISSION)
     open_position(s.trader_wallet, s.ta, 1)
     h.send([h.to_ix(h.build("delegate_trader", {
         "trader_wallet": str(s.trader_wallet.pubkey()), "trader_account": str(s.ta),

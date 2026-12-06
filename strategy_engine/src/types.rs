@@ -79,12 +79,37 @@ pub enum Action {
     CancelOrder { id: u64 },
     /// `CancelAll`.
     CancelAll,
-    /// `PlaceTwapOrder`: Phoenix runs the schedule, we only decide its shape.
+    /// `PlaceTwapOrder`: Flicker runs the schedule, we only decide its shape.
     PlaceTwap {
         total_usd: u64,
         slices: u32,
         interval: i64,
         reduce_only: bool,
+    },
+    /// `PlaceLimitOrderWithConditionals`: one instruction installs the entry
+    /// and both bracket legs atomically. Native primary for bracket/OCO.
+    PlaceLimitWithConditionals {
+        price: u64,
+        size_usd: u64,
+        post_only: bool,
+        reduce_only: bool,
+        greater_trigger: Option<u64>,
+        less_trigger: Option<u64>,
+    },
+    /// `PlaceAttachedConditionalOrder`: attach stop/take-profit legs to an
+    /// order that is already resting on the book.
+    PlaceAttachedConditional {
+        price_in_ticks: u64,
+        order_sequence_number: u64,
+        greater_trigger: Option<u64>,
+        less_trigger: Option<u64>,
+    },
+    /// `PlaceMultiLimitOrder`: one instruction places every ladder rung.
+    PlaceMultiLimit {
+        /// `(price, size_usd)` pairs.
+        bids: Vec<(u64, u64)>,
+        /// `(price, size_usd)` pairs.
+        asks: Vec<(u64, u64)>,
     },
     /// Self-crank fallback for `ExecuteConditionalOrders` / `PingConditionalOrders`.
     CrankConditionalOrders,

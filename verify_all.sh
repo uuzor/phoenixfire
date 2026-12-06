@@ -5,6 +5,9 @@
 # need a Surfpool mainnet fork on 127.0.0.1:8899 (see docs/PHOENIX_FORK_RESULTS.md);
 # they are skipped automatically when the RPC is not reachable.
 set -u
+cd "$(dirname "$0")"
+[ -f .env ] && . ./.env
+FORK_RPC="${PHOENIX_FORK_RPC:-http://127.0.0.1:8899}"
 pass=0
 fail=0
 
@@ -45,12 +48,13 @@ fi
 
 echo
 echo "== offline python =="
-run "watchdog" python3 tests/watchdog_test.py
+run "builder offline"  python3 tests/builder_offline.py
+run "watchdog"         python3 tests/watchdog_test.py
 
-if curl -sf -X POST http://127.0.0.1:8899 -H 'Content-Type: application/json' \
+if curl -sf -X POST "$FORK_RPC" -H 'Content-Type: application/json' \
      -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' >/dev/null 2>&1; then
   echo
-  echo "== phoenix fork suites =="
+  echo "== phoenix fork suites ($FORK_RPC) =="
   run "adversarial signer" python3 tests/adversarial_phoenix.py
   run "policy extras"      python3 tests/policy_extras.py
   run "delegation limits"  python3 tests/delegation_limits.py
@@ -58,8 +62,8 @@ if curl -sf -X POST http://127.0.0.1:8899 -H 'Content-Type: application/json' \
   run "fill reconcile"     python3 tests/fill_reconcile.py
 else
   echo
-  echo "== phoenix fork suites =="
-  echo "  SKIPPED - no Surfpool fork on 127.0.0.1:8899"
+  echo "== phoenix fork suites ($FORK_RPC) =="
+  echo "  SKIPPED - no Surfpool fork at $FORK_RPC"
 fi
 
 echo

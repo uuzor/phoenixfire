@@ -1,29 +1,33 @@
 # Phoenix Perps Automation
 
-Automated exit strategies for [Phoenix](https://phoenix.trade) perpetuals.
-The product adds the two things Phoenix does not ship — a **trailing stop** and a
-**trailing take-profit** — on top of Phoenix's native order types.
+Native-first automation for [Phoenix](https://phoenix.trade) perpetuals. Every
+order type Phoenix ships is mapped to the venue instruction, not reimplemented.
+The product adds only what the venue lacks: a **trailing stop**, a **trailing
+take-profit**, **iceberg**, and **chase**. TWAP uses Flicker's native schedule.
 
-The bot never holds the user's wallet. Trading is done through a delegated
-position key (`DelegateTrader`), or a scoped permission account; the wallet key
-stays cold and is the only key that can withdraw.
+Native placements are user-signed with no delegation. Monitored strategies
+(Classes B/C) trade through a scoped session key; the wallet key stays cold and
+is the only key that can withdraw.
 
 ## Native vs. ours
 
 Phoenix already provides fixed stops, take-profits, limit/market/IOC orders,
-post-only, TWAP, OCO conditionals and leverage trims. Those are **not
-reimplemented here** — `phoenix_adapter` maps an intent to the native
-instruction. Only the trailing behaviour is ours.
+post-only, OCO conditionals, multi-limit ladders and leverage trims. Those are
+**not reimplemented here** — `phoenix_adapter` maps an intent to the native
+instruction. Flicker provides TWAP. Only the trailing behaviour, iceberg and
+chase are ours.
 
 | Strategy | Owner | Where |
 |---|---|---|
 | Market / IOC, limit, post-only | Phoenix native | `phoenix_adapter` |
 | Fixed stop-loss / stop-limit | Phoenix native | `phoenix_adapter` |
 | Fixed take-profit / conditional / OCO | Phoenix native | `phoenix_adapter` |
-| TWAP, cancel, leverage trim | Phoenix native | `phoenix_adapter` |
+| Ladder (`PlaceMultiLimitOrder`), leverage trim, cancels | Phoenix native | `phoenix_adapter` |
+| TWAP (`PlaceTWAPOrder` / `ExecuteTWAPOrder`) | Flicker native | `phoenix_ix_builder` |
 | **Trailing stop ratchet** | **ours** | `strategy_engine/src/trail.rs` |
 | **Trailing take-profit** | **ours** | `strategy_engine/src/trailing_tp.rs` |
-| Iceberg, chase, ladder, TWAP schedule, auto-leverage policy | ours (extended) | `strategy_engine/src/` |
+| Iceberg, chase | ours (client-executed) | `strategy_engine/src/` |
+| Ladder sizing, TWAP schedule, auto-leverage policy | ours (fallback/decision) | `strategy_engine/src/` |
 
 `strategy_engine` is pure: it decides *what* and *when*, with no I/O and no
 Solana types. Every price passes through an oracle gate before a strategy sees
@@ -71,15 +75,20 @@ cargo test -p strategy_engine -p phoenix_adapter
 ./verify_all.sh            # Rust + offline suites; fork suites if surfpool is up
 ```
 
-Fork suites need a Surfpool mainnet fork on `127.0.0.1:8899`:
+Fork suites need a Surfpool mainnet fork on `PHOENIX_FORK_RPC`
+(default `http://127.0.0.1:8899`). Copy `.env.example` to `.env`, add your
+Helius key, then:
 
 ```bash
-surfpool start -u https://api.mainnet-beta.solana.com --port 8899 --no-tui --no-studio &
+. ./env.sh
+surfpool start -u "$HELIUS_RPC_URL" --port 8899 --no-tui --no-studio &
 cargo build -p phoenix_ix_builder
+python3 tests/builder_offline.py
 python3 tests/delegation_limits.py
 ```
 
-Nothing here signs against mainnet. All integration runs are fork-only.
+`.env` is gitignored; the key never enters the repo. Nothing here signs against
+mainnet. All integration runs are fork-only.
 
 ## Known limitations
 

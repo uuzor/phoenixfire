@@ -11,6 +11,7 @@ fn ctx() -> Ctx {
         side: Side::Long,
         subaccount: 0,
         position_size_usd: 500,
+        execution: ExecutionClass::Venue,
     }
 }
 
@@ -91,15 +92,38 @@ fn take_profit_uses_greater_for_long_and_less_for_short() {
 }
 
 #[test]
-fn bracket_plan_installs_both_native_legs() {
+fn bracket_plan_installs_one_native_entry_with_conditionals() {
     let b = Bracket::new(Side::Long, 100 * P, 1000, 500, 500).unwrap();
     let calls = compile(&b.plan(), &ctx());
-    assert_eq!(calls.len(), 2);
-    assert!(matches!(calls[0].ix, NativeIx::PlaceStopLoss { .. }));
-    assert!(matches!(
-        calls[1].ix,
-        NativeIx::PlacePositionConditionalOrder { .. }
-    ));
+    assert_eq!(calls.len(), 1, "entry + both legs are one instruction");
+    assert_eq!(
+        calls[0].ix,
+        NativeIx::PlaceLimitWithConditionals {
+            price: 100 * P,
+            size_usd: 500,
+            post_only: false,
+            reduce_only: false,
+            greater_trigger: Some(b.tp),
+            less_trigger: Some(b.sl.trigger),
+        }
+    );
+    // The per-leg path survives only as an explicit fallback.
+    assert_eq!(b.fallback_plan().len(), 2);
+}
+
+#[test]
+fn ladder_plan_installs_one_multi_limit() {
+    let l = Ladder::new(Side::Long, 1000, &[(110 * P, 3000), (120 * P, 3000)]).unwrap();
+    let calls = compile(&l.plan(), &ctx());
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].ix,
+        NativeIx::PlaceMultiLimit {
+            bids: vec![],
+            asks: vec![(110 * P, 300), (120 * P, 300)],
+        }
+    );
+    assert_eq!(l.fallback_plan().len(), 2);
 }
 
 #[test]
@@ -179,7 +203,7 @@ fn withdrawal_is_wallet_only_and_a_position_key_is_refused() {
 }
 
 #[test]
-fn trading_instructions_accept_the_delegated_position_authority() {
+fn venue_executed_placements_are_owner_signed() {
     let calls = compile(
         &[
             Action::ReduceMarket { size_usd: 1 },
@@ -192,9 +216,34 @@ fn trading_instructions_accept_the_delegated_position_authority() {
         &ctx(),
     );
     for c in &calls {
-        assert_eq!(c.authority, Authority::Position);
-        assert_eq!(check(c, Authority::Position), Ok(()));
+        assert_eq!(c.authority, Authority::Wallet);
+        assert_eq!(check(c, Authority::Wallet), Ok(()));
+        assert_eq!(
+            check(c, Authority::Position),
+            Err(AdapterError::WrongAuthority)
+        );
     }
+}
+
+#[test]
+fn hybrid_and_client_classes_use_the_delegated_position_authority() {
+    let hybrid = compile(&[Action::UpdateTrigger { trigger: 95 * P }], &ctx());
+    assert!(hybrid.iter().all(|c| c.authority == Authority::Position));
+
+    let client_ctx = Ctx {
+        execution: ExecutionClass::Client,
+        ..ctx()
+    };
+    let client = compile(
+        &[Action::PlaceLimit {
+            price: 99 * P,
+            size_usd: 5,
+            post_only: true,
+            reduce_only: false,
+        }],
+        &client_ctx,
+    );
+    assert_eq!(client[0].authority, Authority::Position);
 }
 
 #[test]
@@ -271,6 +320,24 @@ fn every_instruction_names_a_rise_builder_or_is_marked_raw() {
             size_usd: 1,
             post_only: false,
             reduce_only: false,
+        },
+        NativeIx::PlaceLimitWithConditionals {
+            price: 1,
+            size_usd: 1,
+            post_only: false,
+            reduce_only: false,
+            greater_trigger: Some(1),
+            less_trigger: None,
+        },
+        NativeIx::PlaceAttachedConditional {
+            price_in_ticks: 1,
+            order_sequence_number: 1,
+            greater_trigger: Some(1),
+            less_trigger: None,
+        },
+        NativeIx::PlaceMultiLimit {
+            bids: vec![(1, 1)],
+            asks: vec![],
         },
         NativeIx::CancelOrdersById { id: 0 },
         NativeIx::CancelAll,

@@ -6,8 +6,8 @@
 |---|---|---|
 | Order plumbing implied by `Action::UpdateTrigger` (Jupiter `createDecreasePositionRequest2`) | `phoenix_adapter` maps it to `CancelStopLoss` + `PlaceStopLoss` | Phoenix has a native stop; we no longer build request objects |
 | Stop-limit declared "unreachable" | `Action::PlaceStop { limit: Some(p) }` -> `PlaceStopLoss` with a limit | Phoenix's stop-loss takes a limit execution style |
-| Bracket implemented only as `on_tick` reactions | `Bracket::plan()` -> `PlaceStopLoss` + `PlacePositionConditionalOrder` | Native OCO |
-| TWAP stepped per slice | `Twap::as_native()` -> `PlaceTwapOrder` | Native TWAP; per-slice `on_time` kept for non-native venues |
+| Bracket implemented only as `on_tick` reactions | `Bracket::plan()` -> `PlaceLimitOrderWithConditionals` (per-leg `fallback_plan()` kept) | Native atomic entry + OCO |
+| TWAP stepped per slice | `Twap::as_native()` -> Flicker `PlaceTwapOrder` | Native TWAP on Flicker; per-slice `on_time` kept for non-native venues |
 | Post-only "abandoned" | `Action::PlaceLimit { post_only: true }` | Real order book |
 | Leverage adjust "abandoned" | `AutoLeverage` -> `WithdrawToTargetLeverage` | Native instruction |
 | 45 s request window / `RequestUpdatedTooRecent` handling | gone | No request object on Phoenix |
@@ -36,7 +36,7 @@ strategy_engine  (pure decisions, no I/O, no Solana types)
 phoenix_adapter  (Action -> NativeIx, authority + subaccount, self-crank)
       |  NativeIx + rise_builder()
       v
-Rise SDK / raw instruction builder   (not wired in this repo yet)
+Rise SDK / raw instruction builder   (`tools/phoenix_ix_builder` uses `phoenix-rise-ix`)
 ```
 
 `phoenix_adapter` deliberately has no Solana dependency: `NativeIx` names the
@@ -46,11 +46,15 @@ unit-testable offline.
 
 ## Authority model
 
-* Trading, stops, conditionals, cancels, TWAP, self-crank: **position
-  authority** (a delegated key).
-* `WithdrawToTargetLeverage`: **trader wallet** only.
-  `check(&call, Authority::Position)` returns `WrongAuthority`, matching
-  `rust/ix/src/withdraw_funds.rs`, which marks the wallet as a signer.
+* Class A (venue-executed): native placements are **owner-signed** — the trader
+  wallet, no delegation, no permission account. Flight wrapping is a fee layer,
+  not an authority change.
+* Class B/C (monitored): ratchets, slices and cancels are signed by the scoped
+  **position authority** (a delegated key or permission account). Flight wrapping
+  must set `root_authority` for these.
+* `WithdrawToTargetLeverage` / `WithdrawFunds`: **trader wallet** only.
+  `check(&call, Authority::Position)` returns `WrongAuthority` for a wallet-only
+  instruction, matching the SDK, which marks the wallet as a signer.
 
 ## Known gap
 

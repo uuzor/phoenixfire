@@ -6,6 +6,7 @@ mocked: the fork serves the real Phoenix program and real mainnet accounts.
 """
 import base64
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -22,7 +23,7 @@ from solders.pubkey import Pubkey
 from solders.compute_budget import set_compute_unit_limit
 from solders.transaction import Transaction
 
-RPC = "http://127.0.0.1:8899"
+RPC = os.environ.get("PHOENIX_FORK_RPC", "http://127.0.0.1:8899")
 PHX = Pubkey.from_string("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN = ROOT / "target/debug/phoenix_ix_builder"
@@ -696,6 +697,28 @@ def cmd_user():
     })[0])], [user], "PlaceStopLoss"))
 
 
+# A cloned account's slot fields are mainnet slots from when Surfpool fetched
+# it. Anchor the rewrite window to the fork's *current* slot instead of a
+# hardcoded range, otherwise the harness silently rots as mainnet advances.
+# The window is wide enough to cover a multi-day-old clone and narrow enough
+# that SOL prices (~150M micro-USD) and lamport balances (~1e9) are untouched.
+_SLOT_BACK = 1_000_000
+
+
+def _in_slot_window(value, cur):
+    return cur - _SLOT_BACK <= value <= cur + 1_000
+
+
+def _patch_data_slots(d, cur):
+    """Rewrite every slot-like u64 in `d` to `cur`; return how many changed."""
+    hits = 0
+    for i in range(0, len(d) - 8):
+        if _in_slot_window(struct.unpack_from("<Q", d, i)[0], cur):
+            struct.pack_into("<Q", d, i, cur)
+            hits += 1
+    return hits
+
+
 def cmd_refresh():
     """Fork-only: the cloned spline's last_update_slot is stale because surfpool
     outruns mainnet. Rewrite those slot fields to 'now' so the mark price reads
@@ -707,14 +730,10 @@ def cmd_refresh():
     for addr in (SOL_SPLINE, SOL_MARKET, PERP_ASSET_MAP):
         info = account(addr)
         d = bytearray(base64.b64decode(info["data"][0]))
-        hits = [i for i in range(0, len(d) - 8)
-                if 477_000_000 <= struct.unpack_from("<Q", d, i)[0] <= 478_000_000]
-        for i in hits:
-            struct.pack_into("<Q", d, i, cur)
+        total += _patch_data_slots(d, cur)
         rpc("surfnet_setAccount", [str(addr), {
             "data": bytes(d).hex(), "owner": info["owner"],
             "lamports": info["lamports"], "executable": False}])
-        total += len(hits)
     print(f"patched {total} slot fields -> {cur}")
 
     px = mark_price()
@@ -752,9 +771,7 @@ def _patch_slots(syms=("SOL",)):
     for addr in dict.fromkeys(addrs):
         info = account(addr)
         d = bytearray(base64.b64decode(info["data"][0]))
-        for i in range(0, len(d) - 8):
-            if 477_000_000 <= struct.unpack_from("<Q", d, i)[0] <= 478_000_000:
-                struct.pack_into("<Q", d, i, cur)
+        _patch_data_slots(d, cur)
         rpc("surfnet_setAccount", [str(addr), {"data": bytes(d).hex(),
             "owner": info["owner"], "lamports": info["lamports"], "executable": False}])
     return cur
@@ -1147,7 +1164,6 @@ def cmd_orphan():
 
 
 GLOBAL_CONFIG = Pubkey.from_string("2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ")
-SYS_PROGRAM = Pubkey.from_string("11111111111111111111111111111111")
 STOP_LOSS_PERMISSION = 1 << 2
 POSITION_AUTHORITY = 1 << 13
 
@@ -1158,24 +1174,31 @@ def permission_pda(authority, user):
 
 
 def _create_permission_ix(payer, authority, user):
-    data = bytes([190, 182, 26, 164, 156, 221, 8, 0])
-    return Instruction(PHX, data, [
-        AccountMeta(PHX, False, False), AccountMeta(LOG_AUTH, False, False),
-        AccountMeta(payer, True, False),
-        AccountMeta(permission_pda(authority, user), False, True),
-        AccountMeta(authority, False, False), AccountMeta(user, False, False),
-        AccountMeta(SYS_PROGRAM, False, False)])
+    return to_ix(build("create_permission", {
+        "payer": str(payer),
+        "authority": str(authority),
+        "user": str(user),
+    })[0])
 
 
 def _set_permission_ix(authority, user, permission, expires_at=None, actions=None):
-    data = bytes([70, 126, 41, 194, 245, 189, 128, 8])
-    data += struct.pack("<Q", permission)
-    data += (b"\x00" if expires_at is None else b"\x01" + struct.pack("<q", int(expires_at)))
-    data += (b"\x00" if actions is None else b"\x01" + struct.pack("<q", int(actions)))
-    return Instruction(PHX, data, [
-        AccountMeta(PHX, False, False), AccountMeta(LOG_AUTH, False, False),
-        AccountMeta(permission_pda(authority, user), False, True),
-        AccountMeta(authority, True, False), AccountMeta(user, False, False)])
+    payload = {
+        "authority": str(authority),
+        "user": str(user),
+        "permission": int(permission),
+    }
+    if expires_at is not None:
+        payload["expires_at"] = int(expires_at)
+    if actions is not None:
+        payload["actions"] = int(actions)
+    return to_ix(build("set_permission", payload)[0])
+
+
+def _revoke_permission_ix(authority, user):
+    return to_ix(build("revoke_permission", {
+        "authority": str(authority),
+        "user": str(user),
+    })[0])
 
 
 NO_EXPIRY = 4102444800  # 2100-01-01; set_permission cannot clear an expiry once set
@@ -1209,12 +1232,27 @@ def ensure_permission(auth_kp, user_pk, bits, expires_at=NO_EXPIRY, actions=None
     return pp
 
 
-def permission_bits(user_pk, signer_pk):
-    """Read the bitmask back from the permission account (u64 at offset 96)."""
+def permission_state(user_pk, signer_pk):
+    """Read the permission account: (bits, expires_at, actions_left) or None.
+
+    Layout: bits at offset 80, expiry at 88, remaining actions at 96.
+    `actions_left == u64::MAX` means unlimited.
+    """
     acct = account(str(permission_pda(user_pk, signer_pk)))
     if acct is None:
         return None
-    return struct.unpack_from("<Q", base64.b64decode(acct["data"][0]), 80)[0]
+    d = base64.b64decode(acct["data"][0])
+    return (
+        struct.unpack_from("<Q", d, 80)[0],
+        struct.unpack_from("<q", d, 88)[0],
+        struct.unpack_from("<Q", d, 96)[0],
+    )
+
+
+def permission_bits(user_pk, signer_pk):
+    """Read the bitmask back from the permission account (u64 at offset 80)."""
+    state = permission_state(user_pk, signer_pk)
+    return None if state is None else state[0]
 
 
 def revoke_session(auth_kp, session_pk, trader_account):

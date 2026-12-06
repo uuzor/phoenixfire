@@ -1,9 +1,9 @@
 //! TWAP.
 //!
-//! Phoenix runs TWAP natively (`PlaceTwapOrder` / `ExecuteTwapOrder`), so this
-//! engine is only a *decision* layer: it owns the slice schedule and can either
-//! emit per-slice market actions (useful for venues without native TWAP) or a
-//! single `PlaceTwap` intent that the adapter hands to Phoenix.
+//! Native TWAP is the Flicker program (`PlaceTWAPOrder` / `ExecuteTWAPOrder` /
+//! `CancelTWAPOrder`), so this engine is only a *decision* layer: it owns the
+//! slice schedule and can either emit per-slice market actions (the fallback) or
+//! a single `PlaceTwap` intent that the adapter hands to Flicker.
 
 use crate::types::Action;
 
