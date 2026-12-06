@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { useMountedWallet } from "@/lib/useMountedWallet";
 import { PublicKey } from "@solana/web3.js";
 import {
   decodeTrader,
@@ -98,7 +99,7 @@ async function fetchPortfolio(publicKey, connection) {
 // conditional legs, SOL collateral, wallet balance. Empty (not error) when
 // the wallet never onboarded — the card treats that as "no account yet".
 export function usePortfolio() {
-  const { publicKey } = useWallet();
+  const { publicKey } = useMountedWallet();
   const { connection } = useConnection();
   const key = publicKey?.toBase58() ?? null;
 

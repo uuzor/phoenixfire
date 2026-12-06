@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { useMountedWallet } from "@/lib/useMountedWallet";
 import { toast } from "sonner";
 import { priceUsdToTicksWithMarketParams, executionPriceFromSlippageBps } from "@ellipsis-labs/rise";
 import { fmtNum } from "@/data/demo";
@@ -39,7 +40,7 @@ function shortSig(sig) {
 export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const { market } = useMarket();
   const { connection } = useConnection();
-  const wallet = useWallet();
+  const wallet = useMountedWallet();
   const connected = wallet.connected;
 
   const [side, setSide] = useState("long");

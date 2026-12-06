@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
+import { useMountedWallet } from "@/lib/useMountedWallet";
 import { SOLFLARE_NAME } from "@/lib/wallet";
 
 function shortKey(key) {
@@ -17,7 +17,7 @@ export default function SolflareButton() {
     connected,
     connecting,
     publicKey,
-  } = useWallet();
+  } = useMountedWallet();
 
   // Solflare-only: pin the adapter once instead of showing a wallet picker.
   useEffect(() => {

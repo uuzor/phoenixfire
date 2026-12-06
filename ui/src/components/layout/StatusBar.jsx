@@ -1,4 +1,4 @@
-import { useWallet } from "@solana/wallet-adapter-react";
+import { useMountedWallet } from "@/lib/useMountedWallet";
 import { CLUSTER } from "@/lib/network";
 
 function shortKey(key) {
@@ -7,7 +7,7 @@ function shortKey(key) {
 }
 
 export default function StatusBar() {
-  const { connected, connecting, publicKey } = useWallet();
+  const { connected, connecting, publicKey } = useMountedWallet();
   const dot = connected ? "bg-[#00c087]" : connecting ? "bg-[#e2b33c]" : "bg-white/25";
   const label = connected
     ? `${shortKey(publicKey)} · Mainnet`

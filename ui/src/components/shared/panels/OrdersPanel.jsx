@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { useMountedWallet } from "@/lib/useMountedWallet";
 import { toast } from "sonner";
 import { fmtNum } from "@/data/demo";
 import { useMarket } from "@/components/market/MarketContext";
@@ -48,7 +49,7 @@ function LegsTable({ legs, onCancel, cancelling }) {
 export default function OrdersPanel({ orders, legs = [] }) {
   const { market } = useMarket();
   const { connection } = useConnection();
-  const wallet = useWallet();
+  const wallet = useMountedWallet();
   const [cancelling, setCancelling] = useState(false);
   const [cancellingLeg, setCancellingLeg] = useState(null);
 
