@@ -251,6 +251,42 @@ function stopFor(side: Side, trigger: bigint, sizeUsd: bigint): NativeIx {
     : { kind: "PlacePositionConditionalOrder", greater: trigger, less: null, sizeUsd };
 }
 
+/** The Rise SDK constructor that builds this instruction. */
+export function riseBuilder(ix: NativeIx): string {
+  switch (ix.kind) {
+    case "PlaceStopLoss":
+      return "create_place_stop_loss_ix";
+    case "CancelStopLoss":
+      return "create_cancel_stop_loss_ix";
+    case "PlacePositionConditionalOrder":
+      return "create_place_position_conditional_order_ix";
+    case "CancelConditionalOrder":
+      return "create_cancel_conditional_order_ix";
+    case "PlaceTwapOrder":
+      return "create_place_twap_order_ix";
+    case "PlaceMarketOrder":
+      return "create_place_market_order_ix";
+    case "PlaceLimitOrder":
+      return "create_place_limit_order_ix";
+    case "PlaceLimitWithConditionals":
+      return "create_place_limit_order_with_conditionals_ix";
+    case "PlaceAttachedConditional":
+      return "create_place_attached_conditional_order_ix";
+    case "PlaceMultiLimit":
+      return "create_place_multi_limit_order_ix";
+    case "CancelOrdersById":
+      return "create_cancel_orders_by_id_ix";
+    case "CancelAll":
+      return "create_cancel_all_ix";
+    case "WithdrawToTargetLeverage":
+      return "create_withdraw_to_target_leverage_ix";
+    case "ExecuteConditionalOrders":
+      return "raw only (no SDK builder published)";
+    case "PingConditionalOrders":
+      return "raw only (no SDK builder published)";
+  }
+}
+
 /** Guard a call before it is signed. Mirrors the on-chain requirement so a
  * delegated key can never be used to withdraw. */
 export function check(call: NativeCall, signer: Authority): void {

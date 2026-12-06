@@ -36,5 +36,22 @@ npm run build    # tsc -> dist/
 npm run typecheck
 ```
 
-Tests are intentionally not included yet; the Rust suites remain the
-behavioral oracle until the TS suites land.
+## Tests
+
+67 ported vectors + 1 exhaustiveness check, run with zero dependencies
+(`node:test` + `node:assert/strict`):
+
+```bash
+npm test    # tsc build, then node --test dist/test/
+```
+
+| File | Source | Count |
+|---|---|---|
+| `test/audit.test.ts` | `strategy_engine/tests/audit.rs` | 11 |
+| `test/engines.test.ts` | `strategy_engine/tests/engines.rs` | 14 |
+| `test/fuzz.test.ts` | `strategy_engine/tests/fuzz.rs` (LCG bit-identical) | 1 |
+| `test/new-strategies.test.ts` | `strategy_engine/tests/new_strategies.rs` | 23 |
+| `test/mapping.test.ts` | `phoenix_adapter/tests/mapping.rs` + Action-coverage check | 19 |
+
+Errors are asserted by message (identical to the Rust validation strings);
+`LeverageError.code` distinguishes `NoCollateral` from `OverMax`.

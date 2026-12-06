@@ -27,6 +27,7 @@ export {
   compile,
   check,
   selfCrankIx,
+  riseBuilder,
   AdapterError,
 } from "./adapter.js";
 export type { Authority, Ctx, ExecutionClass, NativeCall, NativeIx } from "./adapter.js";
