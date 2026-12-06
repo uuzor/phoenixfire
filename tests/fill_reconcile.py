@@ -35,9 +35,11 @@ def main():
     start = pos(ta)
     print(f"setup: position={start}")
 
+    h.ensure_funded(kp)
     h.ensure_permission(kp, h.keypair("phoenix_session2").pubkey(),
                         h.STOP_LOSS_PERMISSION | h.POSITION_AUTHORITY)
     s = Signer(position_base_lots=start)
+    h.ensure_funded(s.kp)
     res = s.handle({"kind": "reduce", "size": 1})
     after = pos(ta)
     ok1 = res["allowed"] and "reduced 1" in res.get("detail", "") and after == start - 1
@@ -55,8 +57,10 @@ def main():
 
     close_all(kp, ta, cap)
     print(f"cleanup: position={pos(ta)}")
-    print(f"\n{sum([ok1, ok2])}/2 passed")
+    passed = sum([ok1, ok2])
+    print(f"\n{passed}/2 passed")
+    return 0 if passed == 2 else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

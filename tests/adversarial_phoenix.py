@@ -61,12 +61,14 @@ def flatten(user, ta):
 def main():
     seed = int(os.environ.get("SIGNER_POSITION", "2"))
     s = Signer(position_base_lots=seed)
+    h.ensure_funded(s.kp)
     h._patch_slots()
     print(f"signer key: {s.kp.pubkey()}")
     closed = flatten(s.trader_wallet, s.ta)
     print(f"flattened {closed} lots")
     res = open_position(s.trader_wallet, s.ta, 2)
     print("setup open:", "ok" if not (res.get("error") or res.get("err")) else str(res.get("error"))[:140])
+    h.ensure_cond(s.ta, s.trader_wallet)
     h.send([h.to_ix(h.build("delegate_trader", {
         "trader_wallet": str(s.trader_wallet.pubkey()), "trader_account": str(s.ta),
         "new_position_authority": str(s.kp.pubkey())})[0])], [s.trader_wallet], "delegate")

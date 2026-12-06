@@ -48,6 +48,7 @@ def ensure_position(user_kp, ta, lots):
 def main():
     user = h.keypair("phoenix_user")
     session = h.keypair("phoenix_session2")
+    h.ensure_funded(session)
     ta = h.trader_pda(user.pubkey())
     h._patch_slots()
     print(f"position: {h.read_positions(ta)}")
@@ -110,7 +111,7 @@ def main():
     ensure_position(user, ta, 1)
     before = h.read_positions(ta).get(0, 0)
     r = delegated_market(session, user.pubkey(), ta, 1, cmd="probe_market_order_delegated_open",
-                         side="bid", price=_cap(h.mark_price(), bps=-100))
+                         side="bid", price=_cap(h.mark_price(), bps=-500))
     err = str(r.get("error") or r.get("err") or "")
     after = h.read_positions(ta).get(0, 0)
     grew = after > before

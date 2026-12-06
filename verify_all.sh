@@ -1,37 +1,66 @@
 #!/usr/bin/env bash
-# Runs every suite and prints a summary. No network, no keys, no funds.
+# Run the Phoenix suites and print a summary.
+#
+# The Rust unit suites and the watchdog test are offline. The integration suites
+# need a Surfpool mainnet fork on 127.0.0.1:8899 (see docs/PHOENIX_FORK_RESULTS.md);
+# they are skipped automatically when the RPC is not reachable.
 set -u
-pass=0; fail=0; line=""
+pass=0
+fail=0
 
 run() {
-  name="$1"; shift
+  name="$1"
+  shift
   if out=$("$@" 2>&1); then
     last=$(echo "$out" | grep -E "passed|test result" | tail -1)
-    printf "  %-26s OK   %s\n" "$name" "$last"; pass=$((pass+1))
+    printf "  %-26s OK   %s\n" "$name" "$last"
+    pass=$((pass + 1))
   else
-    printf "  %-26s FAIL\n" "$name"; echo "$out" | tail -15; fail=$((fail+1))
+    printf "  %-26s FAIL\n" "$name"
+    echo "$out" | tail -15
+    fail=$((fail + 1))
   fi
 }
 
-echo "== hardening suites =="
-run "idl"            python3 idl/test_idl.py
-run "turnkey policies" python3 turnkey/test_policies.py
-run "signer service"  python3 signer/test_signer.py
-run "signer rule 11"  python3 signer/test_rule11.py
-run "wallet policy"   python3 arch_b/test_policy.py
-run "turnkey validate" python3 turnkey/apply.py
-run "pipeline e2e"   python3 pipeline/test_pipeline.py
-
-echo
-echo "== cargo =="
-for crate in jup_trail strategy_engine phoenix_adapter; do
+echo "== rust =="
+for crate in strategy_engine phoenix_adapter; do
   if cargo test -p "$crate" --release -q >/tmp/ct.log 2>&1; then
     printf "  %-26s OK   %s\n" "$crate" "$(grep -c 'test result: ok' /tmp/ct.log) test binaries ok"
-    pass=$((pass+1))
+    pass=$((pass + 1))
   else
-    printf "  %-26s FAIL\n" "$crate"; tail -10 /tmp/ct.log; fail=$((fail+1))
+    printf "  %-26s FAIL\n" "$crate"
+    tail -10 /tmp/ct.log
+    fail=$((fail + 1))
   fi
 done
+
+if cargo build -q -p phoenix_ix_builder 2>/tmp/cb.log; then
+  printf "  %-26s OK\n" "phoenix_ix_builder"
+  pass=$((pass + 1))
+else
+  printf "  %-26s FAIL\n" "phoenix_ix_builder"
+  tail -10 /tmp/cb.log
+  fail=$((fail + 1))
+fi
+
+echo
+echo "== offline python =="
+run "watchdog" python3 tests/watchdog_test.py
+
+if curl -sf -X POST http://127.0.0.1:8899 -H 'Content-Type: application/json' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' >/dev/null 2>&1; then
+  echo
+  echo "== phoenix fork suites =="
+  run "adversarial signer" python3 tests/adversarial_phoenix.py
+  run "policy extras"      python3 tests/policy_extras.py
+  run "delegation limits"  python3 tests/delegation_limits.py
+  run "exit escalation"    python3 tests/exit_escalation.py
+  run "fill reconcile"     python3 tests/fill_reconcile.py
+else
+  echo
+  echo "== phoenix fork suites =="
+  echo "  SKIPPED - no Surfpool fork on 127.0.0.1:8899"
+fi
 
 echo
 echo "suites passed: $pass   failed: $fail"

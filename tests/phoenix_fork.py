@@ -347,7 +347,41 @@ def market(sym="SOL"):
     return markets()[sym]
 
 
+def ticks_to_price(ticks, sym="SOL"):
+    """Market ticks -> quote price, the inverse of price_ticks()."""
+    m = market(sym)
+    return ticks * m["tick_size"] / 10 ** (6 - m["decimals"])
+
+
+def spline_mid(sym="SOL"):
+    """Median active spline mid from the *fork's* spline collection.
+
+    The live Phoenix API serves the mainnet tip, which can be far from the
+    slot Surfpool cloned. Price caps must be measured against the book the
+    fork will actually trade, so read the on-chain spline instead.
+    """
+    m = market(sym)
+    info = account(str(m["spline"]))
+    if info is None:
+        return None
+    p = subprocess.run([str(BIN), "spline_info", json.dumps({"data": info["data"][0]})],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    rows = json.loads(p.stdout.splitlines()[0]).get("splines", [])
+    mids = sorted(r["mid_price"] for r in rows if r.get("mid_price", 0) > 0)
+    if not mids:
+        return None
+    return ticks_to_price(mids[len(mids) // 2], sym)
+
+
 def mark_price(sym="SOL"):
+    try:
+        mid = spline_mid(sym)
+        if mid:
+            return mid
+    except Exception:
+        pass
     last = None
     for _ in range(4):
         try:
@@ -422,6 +456,14 @@ def fund(pk, lamports):
             return b
         time.sleep(0.2)
     return rpc("getBalance", [str(pk)])["value"]
+
+
+def ensure_funded(kp, lamports=2_000_000_000):
+    """Fork-only: a session key needs SOL for fees and the stop-loss rent."""
+    b = rpc("getBalance", [str(kp.pubkey())])["value"]
+    if b < lamports:
+        b = fund(kp.pubkey(), lamports)
+    return b
 
 
 def summarize(label, res):
@@ -622,6 +664,11 @@ def cmd_user():
     })], [user], "Deposit")
     summarize("Deposit 2 SOL (onboarded)", res)
 
+    cond, cond_res = ensure_cond(ta, user)
+    summarize("CreateConditionalOrders", cond_res or {"label": "CreateCond",
+                                                      "sent": True, "err": None})
+    print("  conditional_orders:", cond)
+
     px = mark_price()
     summarize("UpdateSplinePrice", send([to_ix(build("update_spline_price", {
         "signer": str(user.pubkey()), "trader_account": str(ta),
@@ -691,11 +738,17 @@ def cmd_refresh():
     })[0])], [user], "PlaceStopLoss"))
 
 
-def _patch_slots():
+def _patch_slots(syms=("SOL",)):
+    """Rewrite cloned account slots to 'now'.
+
+    Only the requested markets are touched: rewriting a 1.2 MB orderbook is
+    expensive, and most tests trade SOL only.
+    """
     cur = rpc("getSlot", [])
+    ms = markets()
     addrs = [PERP_ASSET_MAP]
-    for m in markets().values():
-        addrs += [m["spline"], m["market"]]
+    for sym in syms:
+        addrs += [ms[sym]["spline"], ms[sym]["market"]]
     for addr in dict.fromkeys(addrs):
         info = account(addr)
         d = bytearray(base64.b64decode(info["data"][0]))
@@ -1128,6 +1181,23 @@ def _set_permission_ix(authority, user, permission, expires_at=None, actions=Non
 NO_EXPIRY = 4102444800  # 2100-01-01; set_permission cannot clear an expiry once set
 
 
+def ensure_cond(trader_account, payer_kp):
+    """Create the per-trader conditional-orders account if it does not exist.
+
+    Phoenix allocates it lazily only on some onboarding paths; the stop-loss
+    instruction requires it to already exist.
+    """
+    cond = derive([b"conditional_orders", bytes(trader_account)])
+    if account(str(cond)) is not None:
+        return cond, None
+    res = send([to_ix(build("create_conditional_orders_account", {
+        "payer": str(payer_kp.pubkey()), "trader_wallet": str(payer_kp.pubkey()),
+        "trader_account": str(trader_account),
+        "trader_conditional_orders": str(cond), "capacity": 16,
+    })[0])], [payer_kp], "CreateCond")
+    return cond, res
+
+
 def ensure_permission(auth_kp, user_pk, bits, expires_at=NO_EXPIRY, actions=None):
     """Create the permission account if needed and set its bitmask."""
     pp = permission_pda(auth_kp.pubkey(), user_pk)
@@ -1312,7 +1382,7 @@ def cmd_ioc():
 
 def cmd_multi():
     """Open and close one lot on each market, keyed by asset id."""
-    _patch_slots()
+    _patch_slots(("BTC", "ETH"))
     kp = keypair("phoenix_user")
     ta = trader_pda(kp.pubkey())
     for sym in ("BTC", "ETH"):

@@ -10,3 +10,6 @@ keys/*.json
 
 __pycache__/
 *.pyc
+
+# Harness session transcript exports
+session-*.md

@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/*", "strategy_engine", "phoenix_adapter", "tools/phoenix_ix_builder"]
+members = ["strategy_engine", "phoenix_adapter", "tools/phoenix_ix_builder"]
 resolver = "2"
 
 [workspace.package]

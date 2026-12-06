@@ -349,6 +349,18 @@ fn main() {
             println!("{{\"markets\":[{}]}}", rows.join(","));
             Ok(vec![])
         }
+        "spline_info" => {
+            let raw = base64::engine::general_purpose::STANDARD
+                .decode(s("data")).map_err(|e| format!("{e}"))?;
+            let c = phoenix_rise_accounts::owned::SplineCollection::try_from_account_bytes(
+                &raw).map_err(|e| format!("{e:?}"))?;
+            let rows: Vec<String> = c.active_splines().map(|sp| format!(
+                "{{\"trader\":\"{}\",\"mid_price\":{},\"bid_width\":{},\"ask_width\":{}}}",
+                sp.trader, sp.mid_price.as_inner(), sp.bid_base_width.as_inner(),
+                sp.ask_base_width.as_inner())).collect();
+            println!("{{\"num_active\":{},\"splines\":[{}]}}", c.num_active, rows.join(","));
+            Ok(vec![])
+        }
         "read_trader" => {
             let raw = base64::engine::general_purpose::STANDARD
                 .decode(s("data")).map_err(|e| format!("{e}"))?;

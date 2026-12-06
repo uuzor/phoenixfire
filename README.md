@@ -1,77 +1,98 @@
-# Jupiter Perps automation feasibility — Architecture A vs B
+# Phoenix Perps Automation
 
-Empirical study on a Surfpool mainnet fork with the real Jupiter Perps program.
-Read **[RESULTS.md](RESULTS.md)** first; it is the deliverable.
+Automated exit strategies for [Phoenix](https://phoenix.trade) perpetuals.
+The product adds the two things Phoenix does not ship — a **trailing stop** and a
+**trailing take-profit** — on top of Phoenix's native order types.
+
+The bot never holds the user's wallet. Trading is done through a delegated
+position key (`DelegateTrader`), or a scoped permission account; the wallet key
+stays cold and is the only key that can withdraw.
+
+## Native vs. ours
+
+Phoenix already provides fixed stops, take-profits, limit/market/IOC orders,
+post-only, TWAP, OCO conditionals and leverage trims. Those are **not
+reimplemented here** — `phoenix_adapter` maps an intent to the native
+instruction. Only the trailing behaviour is ours.
+
+| Strategy | Owner | Where |
+|---|---|---|
+| Market / IOC, limit, post-only | Phoenix native | `phoenix_adapter` |
+| Fixed stop-loss / stop-limit | Phoenix native | `phoenix_adapter` |
+| Fixed take-profit / conditional / OCO | Phoenix native | `phoenix_adapter` |
+| TWAP, cancel, leverage trim | Phoenix native | `phoenix_adapter` |
+| **Trailing stop ratchet** | **ours** | `strategy_engine/src/trail.rs` |
+| **Trailing take-profit** | **ours** | `strategy_engine/src/trailing_tp.rs` |
+| Iceberg, chase, ladder, TWAP schedule, auto-leverage policy | ours (extended) | `strategy_engine/src/` |
+
+`strategy_engine` is pure: it decides *what* and *when*, with no I/O and no
+Solana types. Every price passes through an oracle gate before a strategy sees
+it. The engines are deterministic and unit/fuzz tested.
 
 ## Layout
 
 ```
-programs/perp_probe/    research harness: CPIs Jupiter with a PDA owner
-programs/jup_trail/     Architecture A: PDA-owned position + trailing stop
-arch_b/policy.py        Architecture B: reduce-only session policy (reference impl)
-arch_b/test_policy.py   17 adversarial policy tests over real serialized txs
-arch_b/agent_harness.py Phase 4: injection payloads + trailing-stop tape
-tests/harness.py        fork RPC, PDA derivation, ix builders
-tests/raw_cpi.py        generic CPI proxy driver
-tests/phase1_step1.py   increase probe, cross-collateral (rejected)
-tests/phase1_step2.py   increase probe, same-asset collateral (works)
-tests/phase1_decrease4.py  decrease + proceeds-redirection attack
-tests/phase1_close.py   cancel request (blocked: permissioned keeper)
-tests/keeper_fill.py    replicate keeper fill (blocked: permissioned keeper)
-tests/layout_matrix.py  evidence that entirePosition is Option<bool>
-refs/                   mainnet state dumps and IDL references
+strategy_engine/            pure strategy engines (custom: trailing stop + TP)
+  src/bin/tape_runner.rs    replay a price tape through the trailing stop
+  src/bin/tp_runner.rs      replay a price tape through the trailing TP
+phoenix_adapter/            Action -> native Phoenix instruction
+tools/phoenix_ix_builder/   official phoenix-rise-ix encoder bridge
+signer/                     session-key signer, intent-only agent, watchdog
+tests/                      Phoenix fork harness + integration suites
+docs/                       architecture, fork evidence, threat model
+research/jupiter/           archived earlier Jupiter Perps feasibility study
 ```
 
-## Versions
+## Pipeline
 
-solana-cli 4.1.2 · anchor-cli 1.2.2 · rustc 1.100.1 · surfpool 1.9.0 · python 3.13
+```
+prices -> oracle gate -> strategy_engine -> Action
+       -> signer policy (reduce-only, size, price cap, ratchet, rate limit)
+       -> phoenix_adapter -> native Phoenix instruction -> chain
+```
+
+A trailing-stop ratchet is emitted as an atomic **cancel + replace** so the old
+stop survives if the new placement fails. The trailing take-profit replaces its
+conditional leg in place.
+
+## Docs
+
+- [Architecture](docs/ARCHITECTURE.md) — delegation model and what the session key can do.
+- [Strategies](docs/STRATEGIES.md) — native vs. custom, and what is executable.
+- [Fork results](docs/PHOENIX_FORK_RESULTS.md) — every claim checked on a mainnet fork.
+- [Threat model](docs/THREAT_MODEL.md) — blast radius of a delegated agent.
+- [Migration notes](docs/MIGRATION.md) — Jupiter-era engine to Phoenix.
 
 ## Run
 
 ```bash
 . ./env.sh
-
-# 1. fork mainnet
-surfpool start --network mainnet --port 8899 --no-tui --no-studio &
-
-# 2. build + deploy
-anchor build
-solana program deploy -u http://127.0.0.1:8899 -k keys/payer.json \
-  --program-id keys/perp_probe.json target/deploy/perp_probe.so
-solana program deploy -u http://127.0.0.1:8899 -k keys/payer.json \
-  --program-id keys/jup_trail.json target/deploy/jup_trail.so
-
-# 3. fund the payer (surfpool cheatcode)
-curl -s -X POST http://127.0.0.1:8899 -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"requestAirdrop","params":["<PAYER>",100000000000]}'
-
-# 4. Phase 1 — CPI works (this one succeeds)
-python3 tests/phase1_step2.py
-
-# 5. Phase 1 — keeper is permissioned (this one is blocked, by design)
-python3 tests/keeper_fill.py
-
-# 6. Phase 3 — proceeds cannot be redirected (on-chain rejection)
-python3 tests/phase1_decrease4.py
-
-# 7. Architecture B policy tests
-python3 arch_b/test_policy.py
-
-# 8. Phase 4 agent harness
-python3 arch_b/agent_harness.py
+cargo test -p strategy_engine -p phoenix_adapter
+./verify_all.sh            # Rust + offline suites; fork suites if surfpool is up
 ```
 
-## Tests
+Fork suites need a Surfpool mainnet fork on `127.0.0.1:8899`:
 
 ```bash
-cargo test -p jup_trail --release    # 7/7
-python3 arch_b/test_policy.py        # 17/17
+surfpool start -u https://api.mainnet-beta.solana.com --port 8899 --no-tui --no-studio &
+cargo build -p phoenix_ix_builder
+python3 tests/delegation_limits.py
 ```
 
-## Notes
+Nothing here signs against mainnet. All integration runs are fork-only.
 
-- Nothing here touches mainnet funds. Fork only.
-- `perp_probe` is a research tool, not production code. `probe_raw` forwards
-  arbitrary accounts to Jupiter and signs for the owner PDA.
-- The published Jupiter IDL is stale in at least three ways documented in
-  RESULTS.md; trust the on-chain program, not the IDL.
+## Known limitations
+
+- **Conditional execution is venue-side.** `ExecuteConditionalOrders` is
+  authority-gated; a third party could not be proven to crank it. Phoenix fires
+  the stops it holds. Treat our self-crank path as fallback, not a guarantee.
+- **`DelegateTrader` is not reduce-only.** The delegated key can increase
+  exposure; the reduce-only guarantee comes from the instructions the signer
+  builds. Use a permission account with an expiry and action budget if you need
+  on-chain limits.
+- **Stop funds.** `PlaceStopLoss` requires its funder to sign, so the agent
+  funds stops from its own SOL float. Revoking and closing directly is the
+  user's escape hatch.
+- **Current runtime scope.** The engines and adapter handle both sides, but
+  `phoenix_signer.py` currently implements the long, SOL exit path (asset 0).
+  Short and multi-asset signer support is open; see `docs/PHOENIX_STATUS.md`.

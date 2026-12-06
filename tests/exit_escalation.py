@@ -1,8 +1,9 @@
 """Exit escalation: widen the cap on a thin book, fill when a rung crosses,
 alert and cancel the resting order when none does.
 
-The fork's book sits a couple of percent under the live mark, which is exactly
-the thin-book condition we want. No Jupiter behaviour is mocked.
+The cloned book is normally tight against the mark, so the test shifts the
+reference price 2% above the book to create the thin-book condition
+deterministically. The order instructions and the program are real.
 """
 import os
 import sys
@@ -29,9 +30,18 @@ def ensure_position(user, ta, lots):
 
 def main():
     s = Signer(position_base_lots=1)
+    h.ensure_funded(s.kp)
     h._patch_slots()
+    h.ensure_permission(s.trader_wallet, s.kp.pubkey(),
+                        h.POSITION_AUTHORITY | h.STOP_LOSS_PERMISSION)
     ensure_position(s.trader_wallet, s.ta, 3)
-    print(f"mark {h.mark_price():.2f}, position {s.position}")
+
+    # Reference mark 2% above the actual book: 10-50 bps caps rest above the
+    # best bid, while a 500 bps cap reaches through it.
+    book_mark = h.mark_price()
+    h.mark_price = lambda *a, **k: book_mark * 1.02
+    print(f"book mark {book_mark:.2f}, reference {h.mark_price():.2f}, "
+          f"position {s.position}")
 
     # A. Every rung is inside the book gap, so all rest, in ascending order.
     s.policy.exit_max_slippage_bps = 50

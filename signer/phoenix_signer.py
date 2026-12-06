@@ -16,9 +16,10 @@ Policy, all enforced here:
 FORK: `patch_slots` rewrites the cloned oracle's staleness fields, which only
 matters because surfpool outruns the mainnet oracle. Production omits it.
 
-Position tracking is local: this service decrements on each successful reduce.
-Production should read the trader account instead; the SDK has a parser
-(`Trader::try_from_account_bytes`), this build does not link it.
+Position tracking is chain truth: `position` decodes the trader account through
+the `phoenix_ix_builder` helper, so an out-of-band close or a restart cannot
+desync it. The constructor's `position_base_lots` is only a fallback if the read
+fails.
 """
 
 import json
@@ -161,6 +162,8 @@ class Signer:
         px = int((float(ref) if ref else self._mark()) * 1_000_000)
         if self.position <= 0:
             return self._deny("no long position to protect")
+        if h.account(str(self.cond)) is None:
+            return self._deny("conditional-orders account not initialised")
         if trig >= px:
             return self._deny("long stop must sit below the mark")
         if (px - trig) / px * 10_000 < self.policy.min_distance_bps:
