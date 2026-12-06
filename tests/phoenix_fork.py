@@ -1485,6 +1485,100 @@ def cmd_fresh():
     print("  position after:", read_positions(ta))
 
 
+def cmd_execproof_owner():
+    """Class A ownership proof: the venue owns conditional execution.
+
+    1. Owner places a crossed conditional stop (owner-signed placement works).
+    2. Owner attempts ExecuteConditionalOrders with the market-authority-derived
+       permission. The program refuses: "Unauthorized: Signer is not the market
+       authority" (IncorrectAuthority). A trader cannot grant this to
+       themselves; only the market authority (or Phoenix's keeper) can crank.
+    3. Fork-only simulation: point the global config's market authority at a
+       key we hold and crank again. The trigger activates and reaches the
+       matching engine, proving the instruction construction is correct; the
+       fill itself is a book-liquidity condition. The config is restored
+       afterwards so the shared fork is left clean.
+
+    Run: python3 tests/phoenix_fork.py execproof_owner
+    """
+    user = keypair("phoenix_user")
+    crank = keypair("phoenix_crank")
+    ta = trader_pda(user.pubkey())
+    fund(crank.pubkey(), 2_000_000_000)
+    _patch_slots()
+    px = mark_price()
+    print(f"mark: {px}")
+
+    ensure_cond(ta, user)
+    if read_positions(ta).get(0, 0) <= 0:
+        summarize("Owner opens 1 lot", send([to_ix(build("place_market_order_open", {
+            "trader": str(user.pubkey()), "trader_account": str(ta),
+            "perp_asset_map": str(PERP_ASSET_MAP), "orderbook": str(SOL_MARKET),
+            "spline_collection": str(SOL_SPLINE), "global_trader_index": GTI,
+            "active_trader_buffer": ATB, "side": "bid", "num_base_lots": 1,
+        })[0])], [user], "Open"))
+
+    trig = int(px * 1.02 * 1_000_000)
+    summarize("Owner places crossed stop", send(
+        [_cond_ix(user, ta, trig)], [user], "Cond"))
+
+    gc = base64.b64decode(account(GLOBAL_CFG)["data"][0])
+    mauth = Pubkey.from_bytes(bytes(gc[104:136]))
+    print(f"market_authority: {mauth}")
+
+    owner_ix = to_ix(build("execute_conditional_orders", {
+        "signer": str(user.pubkey()), "market_authority": str(mauth),
+        "trader_account": str(ta), "perp_asset_map": str(PERP_ASSET_MAP),
+        "orderbook": str(SOL_MARKET), "global_trader_index": GTI,
+        "active_trader_buffer": ATB, "conditional_order_index": 1,
+        "direction": "less",
+    })[0])
+    res = send([owner_ix], [user], "OwnerExecute")
+    err = str(res.get("error") or res.get("err") or "")
+    refused = "not the market authority" in err or "IncorrectAuthority" in err
+    summarize("Owner crank refused (expected)", res)
+    print(f"  venue-owned execution: {'PROVEN' if refused else 'UNEXPECTED'}")
+
+    gc_raw = bytearray(base64.b64decode(account(GLOBAL_CFG)["data"][0]))
+    gc_raw[104:136] = bytes(crank.pubkey())
+    info = account(GLOBAL_CFG)
+    rpc("surfnet_setAccount", [str(GLOBAL_CFG), {"data": bytes(gc_raw).hex(),
+        "owner": info["owner"], "lamports": info["lamports"], "executable": False}])
+    crank_ix = to_ix(build("execute_conditional_orders", {
+        "signer": str(crank.pubkey()), "market_authority": str(crank.pubkey()),
+        "trader_account": str(ta), "perp_asset_map": str(PERP_ASSET_MAP),
+        "orderbook": str(SOL_MARKET), "global_trader_index": GTI,
+        "active_trader_buffer": ATB, "conditional_order_index": 1,
+        "direction": "less",
+    })[0])
+    res2 = send([crank_ix], [crank], "MarketAuthorityCrank")
+    err2 = str(res2.get("error") or res2.get("err") or "")
+    logs2 = res2.get("logs") or []
+    activated = any("Successfully activated" in l for l in logs2) \
+        or "Successfully activated" in err2
+    summarize("Market-authority crank reaches matching engine", res2)
+    print(f"  trigger activation: {'PROVEN' if activated else 'see logs'}")
+    if not activated:
+        print("  err:", err2[:300])
+
+    info3 = account(GLOBAL_CFG)
+    gc3 = bytearray(base64.b64decode(info3["data"][0]))
+    gc3[104:136] = bytes(mauth)
+    rpc("surfnet_setAccount", [str(GLOBAL_CFG), {"data": bytes(gc3).hex(),
+        "owner": info3["owner"], "lamports": info3["lamports"], "executable": False}])
+    print(f"  market_authority restored: {mauth}")
+
+    summarize("Cleanup crossed leg (owner cancels)", send(
+        [to_ix(build("cancel_conditional_order", {
+            "trader_account": str(ta), "trader_wallet": str(user.pubkey()),
+            "position_authority": str(user.pubkey()), "orderbook": str(SOL_MARKET),
+            "trader_conditional_orders": str(derive([b"conditional_orders", bytes(ta)])),
+            "conditional_order_index": 1, "disable_first": True,
+            "disable_second": True,
+        })[0])], [user], "Cleanup"))
+    print(f"  position: {read_positions(ta)}")
+
+
 if __name__ == "__main__":
     {
         "register": cmd_register, "probe": cmd_probe, "stop": cmd_stop,
@@ -1496,4 +1590,5 @@ if __name__ == "__main__":
         "atomic": cmd_atomic, "loop": cmd_loop, "crossed": cmd_crossed,
         "execproof": cmd_execproof, "tploop": cmd_tploop, "reduce": cmd_reduce,
         "open": cmd_open, "orphan": cmd_orphan, "fire": cmd_fire, "fresh": cmd_fresh, "ioc": cmd_ioc, "multi": cmd_multi,
+        "execproof_owner": cmd_execproof_owner,
     }[sys.argv[1] if len(sys.argv) > 1 else "register"]()

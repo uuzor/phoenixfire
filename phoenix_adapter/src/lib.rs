@@ -17,6 +17,7 @@
 //!   * `WithdrawFunds` / `WithdrawToTargetLeverage` require the **trader wallet**
 //!     as a signer, so a delegated key can never move funds out.
 
+use serde::Serialize;
 use strategy_engine::{Action, Side};
 
 pub const PHOENIX_PROGRAM_ID: &str = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih";
@@ -27,7 +28,8 @@ pub const DISC_EXECUTE_CONDITIONAL_ORDERS: [u8; 8] =
     [0x65, 0xd6, 0x6e, 0x00, 0xbe, 0xe2, 0xb1, 0xec];
 pub const DISC_PING_CONDITIONAL_ORDERS: [u8; 8] = [0x87, 0xaa, 0xa6, 0x22, 0xd0, 0xe6, 0x5b, 0x40];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Authority {
     /// The trader wallet. Only this can withdraw.
     Wallet,
@@ -37,7 +39,8 @@ pub enum Authority {
 
 /// Who owns execution for a strategy. This is the load-bearing classification:
 /// it decides whether a session key is needed at all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ExecutionClass {
     /// Phoenix (or Flicker) owns execution after placement. Owner-signed.
     Venue,
@@ -47,7 +50,8 @@ pub enum ExecutionClass {
     Client,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NativeIx {
     PlaceStopLoss {
         trigger: u64,
@@ -172,7 +176,7 @@ pub struct Ctx {
     pub execution: ExecutionClass,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NativeCall {
     pub ix: NativeIx,
     pub authority: Authority,
@@ -199,16 +203,13 @@ pub fn compile(actions: &[Action], ctx: &Ctx) -> Vec<NativeCall> {
     for a in actions {
         let class = action_class(a, ctx.execution);
         match a {
-            // Trailing stop ratchet: replace the native stop.
+            // Trailing stop ratchet: replace the native stop. Stops are
+            // conditional orders now; the legacy stop-loss instruction is
+            // deprecated (see rise-public README).
             Action::UpdateTrigger { trigger } => {
-                push(NativeIx::CancelStopLoss { id: 0 }, class);
+                push(NativeIx::CancelConditionalOrder { id: 1 }, class);
                 push(
-                    NativeIx::PlaceStopLoss {
-                        trigger: *trigger,
-                        limit: None,
-                        size_usd: ctx.position_size_usd,
-                        reduce_only: true,
-                    },
+                    stop_for(ctx.side, *trigger, ctx.position_size_usd),
                     class,
                 );
             }
@@ -233,15 +234,25 @@ pub fn compile(actions: &[Action], ctx: &Ctx) -> Vec<NativeCall> {
                 trigger,
                 limit,
                 size_usd,
-            } => push(
-                NativeIx::PlaceStopLoss {
-                    trigger: *trigger,
-                    limit: *limit,
-                    size_usd: *size_usd,
-                    reduce_only: true,
-                },
-                class,
-            ),
+            } => {
+                // Market stops use the live conditional-order account. The
+                // legacy `PlaceStopLoss` instruction is deprecated, but it is
+                // the only builder that carries a stop-limit price today, so a
+                // `limit` keeps that path rather than silently dropping it.
+                if limit.is_some() {
+                    push(
+                        NativeIx::PlaceStopLoss {
+                            trigger: *trigger,
+                            limit: *limit,
+                            size_usd: *size_usd,
+                            reduce_only: true,
+                        },
+                        class,
+                    )
+                } else {
+                    push(stop_for(ctx.side, *trigger, *size_usd), class)
+                }
+            }
             Action::PlaceTakeProfit { trigger, size_usd } => {
                 push(conditional_for(ctx.side, *trigger, *size_usd), class)
             }
@@ -358,6 +369,23 @@ fn conditional_for(side: Side, trigger: u64, size_usd: u64) -> NativeIx {
         Side::Short => NativeIx::PlacePositionConditionalOrder {
             greater: None,
             less: Some(trigger),
+            size_usd,
+        },
+    }
+}
+
+fn stop_for(side: Side, trigger: u64, size_usd: u64) -> NativeIx {
+    // A long stop is below the mark (less-than trigger); a short stop is above
+    // it (greater-than trigger). Both are reduce-only conditional legs.
+    match side {
+        Side::Long => NativeIx::PlacePositionConditionalOrder {
+            greater: None,
+            less: Some(trigger),
+            size_usd,
+        },
+        Side::Short => NativeIx::PlacePositionConditionalOrder {
+            greater: Some(trigger),
+            less: None,
             size_usd,
         },
     }

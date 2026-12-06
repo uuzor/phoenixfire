@@ -162,10 +162,20 @@ cancel + place for that leg.
 ## 6. Who executes conditional orders
 
 Phoenix's own crank executes the stops and take-profits we place.
-`ExecuteConditionalOrders` is authority-gated: a third party calling it returns
-`AuthPermissionAuthorityMismatch`, even with the right permission bits. Our
-`CrankConditionalOrders` / `self_crank_ix()` path exists as a fallback but is
-**not** a proven execution path. Treat execution as venue-dependent.
+`ExecuteConditionalOrders` is authority-gated: the signer must be the market
+authority or hold a keeper permission **granted by the market authority** — a
+trader can never grant it to themselves or their session key. An owner-signed
+crank is refused on chain with `Unauthorized: Signer is not the market
+authority` (`IncorrectAuthority`); proven on fork by
+`python3 tests/phoenix_fork.py execproof_owner`, which also shows a
+market-authority crank (fork-only global-config patch, restored afterwards)
+passing auth and reaching `Successfully activated selected trader` in the
+matching engine. The builder's `execute_conditional_orders` /
+`ping_conditional_orders` commands mirror the official keeper account ordering
+(explicit `market_authority`, permission default = signer iff signer is the
+market authority, else `permission_pda(market_authority, signer)`). Our
+`CrankConditionalOrders` / `self_crank_ix()` path exists only as a simulation
+fallback. Treat execution as venue-dependent.
 
 ## 7. Slippage and the price cap
 
@@ -212,14 +222,17 @@ The signer is the boundary that refuses unsafe intents. It enforces:
 5. **Multi-tenant means subaccounts.** With exchange gating, only `pda_index = 0`
    activates, so separate users/subaccounts live in `subaccount_index > 0`.
    Isolated subaccounts cap `max_positions` at 1.
-6. **Current runtime scope.** The signer implements the **long, SOL** exit path
-   (asset 0, SOL market). The engines are side-generic and the adapter maps both
-   sides; short and multi-asset wiring in the signer is an open item.
+6. **Current runtime scope.** The signer routes every intent through
+   `phoenix_adapter` (builder `plan` command: `Action → NativeIx` + required
+   authority) and covers **both sides and any market** (`symbol`/`side` per
+   intent, `SOL`/long by default). Short legs mirror the adapter (stop =
+   greater trigger / bid, TP = less trigger / bid, reduce buys above the mark).
 
 ## 11. Known gaps
 
-- **Conditional execution is venue-side.** We place; Phoenix fires. Third-party
-  cranking was not proven.
+- **Conditional execution is venue-side.** We place; Phoenix fires. Only the
+  market authority (or its keeper) can crank; proven on fork
+  (`execproof_owner`).
 - **No main IDL.** Instruction layouts come from the published SDK encoders and
   on-chain behaviour, not a Phoenix IDL.
 - **Fork, not mainnet.** The Surfpool fork outruns the cloned oracle, so the
@@ -228,11 +241,13 @@ The signer is the boundary that refuses unsafe intents. It enforces:
   not a protocol step.
 - **BTC market on the fork** panics in the cloned orderbook (no liquidity); the
   behaviour is a fork artifact, not a program error.
-- **Adapter/runtime unification** and **short-side signer support** are the next
-  integration items. The adapter now carries the native-first composites and the
-  class/authority decision; the runtime still encodes through the builder CLI.
-- **Flicker crank ownership.** TWAP only advances when someone calls
-  `ExecuteTWAPOrder`; be explicit about who does.
+- **Runtime unification is done.** The signer compiles intents through the
+  adapter (builder `plan`) and maps the resulting `NativeIx` to payloads;
+  the mapping lives in one place.
+- **Flicker crank ownership.** `ExecuteTWAPOrder` is permissionless (no signer
+  in its accounts; no documented keeper), so production runs its own
+  scheduler (`tools/crank_twap.py`). Placement/cancel stay trader-signed;
+  Flight never wraps Flicker and TWAP accrues no builder fee.
 
 ## The product claim
 

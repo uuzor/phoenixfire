@@ -98,8 +98,8 @@ placements to attach the builder fee. Builder authority
 
 ```
 strategy_engine  49 tests   audit 11, engines 14, fuzz 1, new strategies 23
-phoenix_adapter  17 tests   mapping + authority + native-first composites
-builder offline  14 checks  every CLI command round-trips
+phoenix_adapter  18 tests   mapping + authority + native-first composites
+builder offline  19 checks  every CLI command round-trips
 ```
 
 Run `cargo test -p strategy_engine -p phoenix_adapter` and
@@ -107,12 +107,14 @@ Run `cargo test -p strategy_engine -p phoenix_adapter` and
 
 ## Open items
 
-1. **Venue execution is the load-bearing assumption.** Our only firing proof
-   used a fork-only authority patch. Confirm Phoenix's crank fires an
-   owner-signed stop and conditional TP without it.
+1. **Venue execution is venue-owned (proven).** `execproof_owner` shows the
+   owner crank refused (`Signer is not the market authority`) and a
+   market-authority crank (fork-only patch, restored after) reaching the
+   matching engine. The remaining step is a crank **fill** on a liquid book.
 2. **Fork staleness.** Surfpool outruns the cloned oracle, so the harness
    rewrites `last_update_slot` (anchored to the live fork slot). This is test
    scaffolding, not a protocol step.
-3. **Flicker crank ownership.** TWAP only advances if someone calls
-   `ExecuteTWAPOrder`; confirm whether Flicker runs a keeper or we must.
+3. **Flicker crank ownership (decided).** `ExecuteTWAPOrder` is permissionless;
+   we run our own scheduler (`tools/crank_twap.py`). See `docs/FLIGHT_FEES.md`
+   for the T+1 fee runbook (`tools/claim_flight_fees.py`).
 4. **Post-only earns no builder fee.** Iceberg/chase stay post-only for now.

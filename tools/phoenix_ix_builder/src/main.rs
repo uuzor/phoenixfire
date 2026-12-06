@@ -9,6 +9,7 @@ use base64::Engine as _;
 use phoenix_rise_ix::prelude::*;
 use serde::Serialize;
 use solana_pubkey::Pubkey;
+use strategy_engine::{Action, Side as EngineSide};
 
 #[derive(Serialize)]
 struct AccountOut {
@@ -126,6 +127,71 @@ fn condensed_order(o: &serde_json::Value) -> Result<CondensedOrder, String> {
         size_in_base_lots: o["size_in_base_lots"].as_u64().ok_or("size_in_base_lots")?,
         last_valid_slot: o["last_valid_slot"].as_u64(),
     })
+}
+
+fn engine_side_of(s: &str) -> EngineSide {
+    match s {
+        "short" => EngineSide::Short,
+        _ => EngineSide::Long,
+    }
+}
+
+fn execution_class_of(s: &str) -> phoenix_adapter::ExecutionClass {
+    match s {
+        "hybrid" => phoenix_adapter::ExecutionClass::Hybrid,
+        "client" => phoenix_adapter::ExecutionClass::Client,
+        _ => phoenix_adapter::ExecutionClass::Venue,
+    }
+}
+
+fn action_from_json(o: &serde_json::Value) -> Result<Action, String> {
+    match o["kind"].as_str().ok_or("action kind")? {
+        "update_trigger" => Ok(Action::UpdateTrigger {
+            trigger: o["trigger"].as_u64().ok_or("trigger")?,
+        }),
+        "reduce_market" => Ok(Action::ReduceMarket {
+            size_usd: o["size_usd"].as_u64().ok_or("size_usd")?,
+        }),
+        "increase_market" => Ok(Action::IncreaseMarket {
+            size_usd: o["size_usd"].as_u64().ok_or("size_usd")?,
+        }),
+        "cancel_trigger" => Ok(Action::CancelTrigger {
+            id: o["id"].as_u64().ok_or("id")? as u8,
+        }),
+        "place_stop" => Ok(Action::PlaceStop {
+            trigger: o["trigger"].as_u64().ok_or("trigger")?,
+            limit: o.get("limit").and_then(|x| x.as_u64()),
+            size_usd: o["size_usd"].as_u64().ok_or("size_usd")?,
+        }),
+        "place_take_profit" => Ok(Action::PlaceTakeProfit {
+            trigger: o["trigger"].as_u64().ok_or("trigger")?,
+            size_usd: o["size_usd"].as_u64().ok_or("size_usd")?,
+        }),
+        "update_take_profit" => Ok(Action::UpdateTakeProfit {
+            trigger: o["trigger"].as_u64().ok_or("trigger")?,
+        }),
+        "place_limit" => Ok(Action::PlaceLimit {
+            price: o["price"].as_u64().ok_or("price")?,
+            size_usd: o["size_usd"].as_u64().ok_or("size_usd")?,
+            post_only: o.get("post_only").and_then(|x| x.as_bool()).unwrap_or(false),
+            reduce_only: o.get("reduce_only").and_then(|x| x.as_bool()).unwrap_or(false),
+        }),
+        "cancel_order" => Ok(Action::CancelOrder {
+            id: o["id"].as_u64().ok_or("id")?,
+        }),
+        "cancel_all" => Ok(Action::CancelAll),
+        "place_twap" => Ok(Action::PlaceTwap {
+            total_usd: o["total_usd"].as_u64().ok_or("total_usd")?,
+            slices: o["slices"].as_u64().ok_or("slices")? as u32,
+            interval: o["interval"].as_i64().ok_or("interval")?,
+            reduce_only: o.get("reduce_only").and_then(|x| x.as_bool()).unwrap_or(false),
+        }),
+        "crank" => Ok(Action::CrankConditionalOrders),
+        "withdraw_target" => Ok(Action::WithdrawToTargetLeverage {
+            target_bps: o["target_bps"].as_u64().ok_or("target_bps")? as u32,
+        }),
+        other => Err(format!("unknown action {other}")),
+    }
 }
 
 fn main() {
@@ -1260,6 +1326,203 @@ fn main() {
                 )
                 .map(|ixs| ixs.into_iter().map(emit).collect())
                 .map_err(|e| format!("{e}"))
+            }
+            "withdraw_funds" => {
+                // Builder-fee path: fees land in the builder trader account as
+                // collateral; the builder authority withdraws them with the
+                // standard withdraw_funds instruction (wallet-signed).
+                let gti: Vec<Pubkey> = v["global_trader_index"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| pk(x.as_str().unwrap()))
+                    .collect();
+                let atb: Vec<Pubkey> = v["active_trader_buffer"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| pk(x.as_str().unwrap()))
+                    .collect();
+                let params = WithdrawFundsParams::builder()
+                    .trader(pk(s("trader")))
+                    .trader_account(pk(s("trader_account")))
+                    .perp_asset_map(pk(s("perp_asset_map")))
+                    .global_vault(pk(s("global_vault")))
+                    .trader_token_account(pk(s("trader_token_account")))
+                    .global_trader_index(gti)
+                    .active_trader_buffer(atb)
+                    .withdraw_queue(pk(s("withdraw_queue")))
+                    .amount(u("amount"))
+                    .build()
+                    .map_err(|e| format!("{e}"))?;
+                create_withdraw_funds_ix(params)
+                    .map(|i| vec![emit(i)])
+                    .map_err(|e| format!("{e}"))
+            }
+            "claim_fees" => {
+                // Protocol-fee path: the risk authority sweeps accrued fees
+                // from the global vault to a destination token account.
+                let params = ClaimFeesParams::builder()
+                    .authority(pk(s("authority")))
+                    .global_vault(pk(s("global_vault")))
+                    .destination(pk(s("destination")))
+                    .amount(u("amount"))
+                    .build()
+                    .map_err(|e| format!("{e}"))?;
+                create_claim_fees_ix(params)
+                    .map(|i| vec![emit(i)])
+                    .map_err(|e| format!("{e}"))
+            }
+            "execute_conditional_orders" => {
+                // Keeper path, mirroring
+                // ConditionalOrderKeeperAccounts::build in rise-public: the
+                // permission defaults to the signer when the signer IS the
+                // market authority, else to permission_pda(market_authority,
+                // signer). A trader/owner can never grant this to themselves;
+                // only the market authority (or Phoenix's keeper) can crank.
+                let signer = pk(s("signer"));
+                let market_authority = pk(s("market_authority"));
+                let trader_account = pk(s("trader_account"));
+                let permission = match opt_pk(&v, "permission_account") {
+                    Some(p) => p,
+                    None if signer == market_authority => signer,
+                    None => get_permission_address(&market_authority, &signer)
+                        .map_err(|e| format!("{e}"))?,
+                };
+                let orderbook = pk(s("orderbook"));
+                let spline = match opt_pk(&v, "spline_collection") {
+                    Some(p) => p,
+                    None => get_spline_collection_address(&orderbook)
+                        .map_err(|e| format!("{e}"))?,
+                };
+                let cond = match opt_pk(&v, "trader_conditional_orders") {
+                    Some(p) => p,
+                    None => get_conditional_orders_address(&trader_account)
+                        .map_err(|e| format!("{e}"))?,
+                };
+                let gti: Vec<Pubkey> = v["global_trader_index"]
+                    .as_array()
+                    .ok_or("global_trader_index")?
+                    .iter()
+                    .map(|x| pk(x.as_str().unwrap()))
+                    .collect();
+                let atb: Vec<Pubkey> = v["active_trader_buffer"]
+                    .as_array()
+                    .ok_or("active_trader_buffer")?
+                    .iter()
+                    .map(|x| pk(x.as_str().unwrap()))
+                    .collect();
+                let index = v["conditional_order_index"].as_u64().unwrap_or(1) as u8;
+                if index == 0 || index > 191 {
+                    return Err("BUILD_ERROR: conditional_order_index out of range".to_string());
+                }
+                let dir_byte: u8 = match v["direction"].as_str().unwrap_or("less") {
+                    "greater" => 0,
+                    _ => 1,
+                };
+                let mut data =
+                    PhoenixInstruction::ExecuteConditionalOrders.discriminant().to_vec();
+                data.push(index);
+                data.push(dir_byte);
+                let mut accounts = vec![
+                    AccountMeta::readonly(*PHOENIX_PROGRAM_ID),
+                    AccountMeta::readonly(*PHOENIX_LOG_AUTHORITY),
+                    AccountMeta::writable(*PHOENIX_GLOBAL_CONFIGURATION),
+                    AccountMeta::readonly_signer(signer),
+                    AccountMeta::writable(permission),
+                    AccountMeta::writable(trader_account),
+                    AccountMeta::writable(pk(s("perp_asset_map"))),
+                ];
+                for x in gti {
+                    accounts.push(AccountMeta::writable(x));
+                }
+                for x in atb {
+                    accounts.push(AccountMeta::writable(x));
+                }
+                accounts.push(AccountMeta::writable(orderbook));
+                accounts.push(AccountMeta::writable(spline));
+                accounts.push(AccountMeta::writable(cond));
+                Ok(vec![emit(Instruction {
+                    program_id: *PHOENIX_PROGRAM_ID,
+                    accounts,
+                    data,
+                })])
+            }
+            "ping_conditional_orders" => {
+                let signer = pk(s("signer"));
+                let market_authority = pk(s("market_authority"));
+                let trader_account = pk(s("trader_account"));
+                let permission = match opt_pk(&v, "permission_account") {
+                    Some(p) => p,
+                    None if signer == market_authority => signer,
+                    None => get_permission_address(&market_authority, &signer)
+                        .map_err(|e| format!("{e}"))?,
+                };
+                let orderbook = pk(s("orderbook"));
+                let cond = match opt_pk(&v, "trader_conditional_orders") {
+                    Some(p) => p,
+                    None => get_conditional_orders_address(&trader_account)
+                        .map_err(|e| format!("{e}"))?,
+                };
+                let gti: Vec<Pubkey> = v["global_trader_index"]
+                    .as_array()
+                    .ok_or("global_trader_index")?
+                    .iter()
+                    .map(|x| pk(x.as_str().unwrap()))
+                    .collect();
+                let atb: Vec<Pubkey> = v["active_trader_buffer"]
+                    .as_array()
+                    .ok_or("active_trader_buffer")?
+                    .iter()
+                    .map(|x| pk(x.as_str().unwrap()))
+                    .collect();
+                let mut accounts = vec![
+                    AccountMeta::readonly(*PHOENIX_PROGRAM_ID),
+                    AccountMeta::readonly(*PHOENIX_LOG_AUTHORITY),
+                    AccountMeta::writable(*PHOENIX_GLOBAL_CONFIGURATION),
+                    AccountMeta::readonly_signer(signer),
+                    AccountMeta::writable(permission),
+                    AccountMeta::writable(orderbook),
+                    AccountMeta::writable(trader_account),
+                ];
+                for x in gti {
+                    accounts.push(AccountMeta::writable(x));
+                }
+                for x in atb {
+                    accounts.push(AccountMeta::writable(x));
+                }
+                accounts.push(AccountMeta::writable(cond));
+                Ok(vec![emit(Instruction {
+                    program_id: *PHOENIX_PROGRAM_ID,
+                    accounts,
+                    data: PhoenixInstruction::PingConditionalOrders
+                        .discriminant()
+                        .to_vec(),
+                })])
+            }
+            "plan" => {
+                // Single source of truth for Action -> NativeIx. The runtime
+                // signer calls this instead of hand-rolling builder payloads.
+                let ctx = phoenix_adapter::Ctx {
+                    side: engine_side_of(v["side"].as_str().unwrap_or("long")),
+                    subaccount: v["subaccount"].as_u64().unwrap_or(0) as u8,
+                    position_size_usd: v["position_size_usd"].as_u64().unwrap_or(0),
+                    execution: execution_class_of(
+                        v["execution"].as_str().unwrap_or("venue"),
+                    ),
+                };
+                let actions: Vec<Action> = v["actions"]
+                    .as_array()
+                    .ok_or("actions")?
+                    .iter()
+                    .map(action_from_json)
+                    .collect::<Result<Vec<_>, _>>()?;
+                let calls = phoenix_adapter::compile(&actions, &ctx);
+                println!(
+                    "{}",
+                    serde_json::to_string(&serde_json::json!({"calls": calls})).unwrap()
+                );
+                Ok(vec![])
             }
             other => Err(format!("unknown command {other}")),
         }

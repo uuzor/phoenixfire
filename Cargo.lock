@@ -506,6 +506,7 @@ dependencies = [
 name = "phoenix_adapter"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "strategy_engine",
 ]
 
@@ -516,9 +517,11 @@ dependencies = [
  "base64",
  "phoenix-rise-accounts",
  "phoenix-rise-ix",
+ "phoenix_adapter",
  "serde",
  "serde_json",
  "solana-pubkey",
+ "strategy_engine",
 ]
 
 [[package]]

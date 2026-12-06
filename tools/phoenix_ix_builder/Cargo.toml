@@ -6,6 +6,8 @@ edition = "2021"
 [dependencies]
 phoenix-rise-ix = "0.15"
 phoenix-rise-accounts = { version = "0.15", features = ["serde"] }
+phoenix_adapter = { path = "../../phoenix_adapter" }
+strategy_engine = { path = "../../strategy_engine" }
 solana-pubkey = "4.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

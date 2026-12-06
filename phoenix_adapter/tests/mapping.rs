@@ -19,14 +19,13 @@ fn ctx() -> Ctx {
 fn trailing_ratchet_replaces_the_native_stop() {
     let calls = compile(&[Action::UpdateTrigger { trigger: 95 * P }], &ctx());
     assert_eq!(calls.len(), 2, "cancel then place, never an in-place edit");
-    assert_eq!(calls[0].ix, NativeIx::CancelStopLoss { id: 0 });
+    assert_eq!(calls[0].ix, NativeIx::CancelConditionalOrder { id: 1 });
     assert_eq!(
         calls[1].ix,
-        NativeIx::PlaceStopLoss {
-            trigger: 95 * P,
-            limit: None,
-            size_usd: 500,
-            reduce_only: true
+        NativeIx::PlacePositionConditionalOrder {
+            greater: None,
+            less: Some(95 * P),
+            size_usd: 500
         }
     );
 }
@@ -48,6 +47,47 @@ fn stop_limit_carries_the_limit_price() {
             limit: Some(94 * P),
             size_usd: 10,
             reduce_only: true
+        }
+    );
+}
+
+#[test]
+fn stop_uses_less_for_long_and_greater_for_short() {
+    let long = compile(
+        &[Action::PlaceStop {
+            trigger: 95 * P,
+            limit: None,
+            size_usd: 10,
+        }],
+        &ctx(),
+    );
+    assert_eq!(
+        long[0].ix,
+        NativeIx::PlacePositionConditionalOrder {
+            greater: None,
+            less: Some(95 * P),
+            size_usd: 10
+        }
+    );
+
+    let short_ctx = Ctx {
+        side: Side::Short,
+        ..ctx()
+    };
+    let short = compile(
+        &[Action::PlaceStop {
+            trigger: 105 * P,
+            limit: None,
+            size_usd: 10,
+        }],
+        &short_ctx,
+    );
+    assert_eq!(
+        short[0].ix,
+        NativeIx::PlacePositionConditionalOrder {
+            greater: Some(105 * P),
+            less: None,
+            size_usd: 10
         }
     );
 }

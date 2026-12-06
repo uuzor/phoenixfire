@@ -328,15 +328,19 @@ so product and tests share one encoder.
 
 ## 9. Risks and unknowns
 
-1. **Venue cranking is the load-bearing assumption.** Docs imply Phoenix cranks
-   conditional orders (fees pend T+1), but our only firing proof used a fork-only
-   authority patch. Phase 5.4 must confirm it for owner-signed orders.
+1. **Venue cranking is settled as venue-owned.** Proven on fork: only the
+   market authority (or its keeper) can crank `ExecuteConditionalOrders`; the
+   keeper permission is granted by the market authority, never the trader.
+   Owner placement + market-authority trigger activation are demonstrated
+   (`execproof_owner`); the remaining fill step is a book-liquidity condition.
 2. **Post-only gets no Flight fee.** Iceberg/chase will not accrue builder fees
    while post-only.
 3. **Conditional fees are pending, not direct.** Fee accounting needs a claim
    step and T+1 awareness.
-4. **Flicker crank ownership.** TWAP only advances if someone calls
-   `ExecuteTWAPOrder`; confirm whether Flicker runs a keeper or we must.
+4. **Flicker crank ownership.** `ExecuteTWAPOrder` is permissionless (no
+   signer in its accounts; no keeper documented in the Rise sources), so we
+   run our own scheduler (`tools/crank_twap.py`). Placement/cancel stay
+   trader-signed; Flight never wraps Flicker.
 5. **Flight + delegated orders need the tail.** `root_authority` must be set
    exactly when the signer is the position authority; otherwise it fails closed.
 6. **Leverage trim authority.** The instruction takes a readonly-signer trader
@@ -378,15 +382,22 @@ so product and tests share one encoder.
 - **Phase 1:** done. Every builder command in §8 is implemented in
   `tools/phoenix_ix_builder`; permission create/set/revoke are centralized there
   and `tests/phoenix_fork.py` now uses them instead of hand-encoded bytes.
-  `tests/builder_offline.py` round-trips 14/14.
+  `tests/builder_offline.py` round-trips 19/19.
 - **Phase 2:** done. `phoenix_adapter` has the composite `NativeIx` variants and
   an explicit `ExecutionClass`/`Authority` decision. Bracket and ladder `plan()`
   emit native composites; `fallback_plan()` keeps the old paths. Mapping tests
-  17/17.
-- **Phase 3 (partial):** `wrap_flight` is implemented for owner-signed and
-  position-authority-signed inner instructions. The fee-claim helper and the T+1
-  runbook are still open.
-- **Phase 5 (partial):** `verify_all.sh` reports **10 suites passed, 0 failed**
-  on the 2026-12-06 fork run (Helius upstream, slot ~478,119,238). Native
-  composite placement and Flicker TWAP placement on the fork are still open, as
-  is Phase 5.4 (venue-cranked owner-signed execution without the fork patch).
+  18/18 (market stops route to live conditional orders; stop-limits keep the
+  legacy account).
+- **Phase 3:** done. `wrap_flight` covers owner-signed and
+  position-authority-signed inner instructions; `withdraw_funds` /
+  `claim_fees` builder commands plus `tools/claim_flight_fees.py` and
+  `docs/FLIGHT_FEES.md` close the fee-claim helper and the T+1 runbook.
+- **Phase 4:** done. The signer compiles every intent through `phoenix_adapter`
+  via the builder `plan` command and refuses plans demanding an authority it
+  lacks; `symbol`/`side` per intent give short-side and multi-asset support.
+- **Phase 5 (partial):** `verify_all.sh` plus `execproof_owner` on the fork.
+  Class A ownership is proven: owner placement succeeds, owner crank is refused
+  (`Signer is not the market authority`), and a market-authority crank
+  (fork-only patch, restored after) reaches the matching engine. The remaining
+  open item is a venue-cranked **fill** on a liquid book, plus native composite
+  / Flicker TWAP placement runs on the fork.

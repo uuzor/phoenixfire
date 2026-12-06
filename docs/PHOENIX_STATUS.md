@@ -25,8 +25,9 @@ is available.
 
 The real Phoenix program, SOL market and spline cloned from mainnet through
 Helius (slot ~478,119,238 for the 2026-12-06 run). `verify_all.sh` reports
-**10 suites passed, 0 failed** — 3 Rust builds, 2 offline Python suites, and 5
-fork suites. Full rows and errors are in `PHOENIX_FORK_RESULTS.md`.
+**11 suites passed, 0 failed** — 3 Rust builds, 2 offline Python suites, and 6
+fork suites (including the Class A ownership proof). Full rows and errors are
+in `PHOENIX_FORK_RESULTS.md`.
 
 | Area | Result |
 |---|---|
@@ -52,18 +53,23 @@ fork suites. Full rows and errors are in `PHOENIX_FORK_RESULTS.md`.
 | Atomic revoke (delegate back + zero permission bits) | pass |
 | Expired permission / action budget | pass (both enforced on chain) |
 | Multi-market SOL + ETH | pass |
-| `ExecuteConditionalOrders` | **blocked** — third-party crank rejected (`AuthPermissionAuthorityMismatch`) |
-| Builder CLI Phase 1 commands (bracket, multi-limit, TWAP, Flight, permissions) | pass offline round-trip (14/14) |
-| Native-first adapter composites + class/authority decision | pass (17/17 mapping tests) |
+| `ExecuteConditionalOrders` | venue-owned — owner crank refused (`Signer is not the market authority`); market-authority crank reaches the matching engine (fork-only patch, restored after) |
+| Builder CLI commands (bracket, multi-limit, TWAP, Flight, permissions, fee claim, keeper, plan) | pass offline round-trip (19/19) |
+| Native-first adapter composites + class/authority decision | pass (18/18 mapping tests) |
 | Permission create/set/revoke through the builder | pass on fork (delegation limits, policy extras) |
 
 ## Constraints
 
 - **Conditional execution is Phoenix's.** We place stops and take-profits;
-  Phoenix's crank fires them. A permissionless third-party crank was not proven.
-- **The runtime signer is long/SOL.** The engines and adapter are side-generic,
-  but `phoenix_signer.py` currently hardcodes asset 0 / the SOL market and the
-  long exit path. Shorts and other markets are engine-complete, signer-open.
+  Phoenix's crank fires them. Only the market authority (or its keeper) can
+  crank `ExecuteConditionalOrders`; the keeper permission is granted by the
+  market authority, never by the trader. Proven on fork (`execproof_owner`).
+- **The runtime signer routes through the adapter and covers both sides and
+  any market.** Intents compile via the builder `plan` command
+  (`Action → NativeIx` + required authority); the signer refuses plans that
+  demand an authority it lacks. Symbol/side come from the intent
+  (`SOL`/long by default). Short legs mirror the adapter: stop = greater
+  trigger / bid, TP = less trigger / bid, reduce buys above the mark.
 - **Delegation is not reduce-only.** The session key can open exposure; only the
   signer's instruction construction keeps exits reduce-only. Withdrawal is the
   one on-chain hard boundary.
@@ -81,16 +87,15 @@ fork suites. Full rows and errors are in `PHOENIX_FORK_RESULTS.md`.
 
 ## Next
 
-1. **Route the runtime signer through the adapter.** Keep `phoenix_adapter` as
-   the single `Action → native` source of truth so the fork harness and
-   production share one mapping and one class/authority decision.
-2. **Wire short-side and multi-asset signer support.** The engines already
-   handle both sides; the signer needs the non-SOL market/asset plumbing.
-3. **Settle conditional execution.** Confirm whether a third party can crank; if
-   not, document the venue dependency in the product contract.
-4. **Prove Class A end to end.** Fire an owner-signed stop and conditional TP
-   without the fork-only crank-authority patch.
-5. **Flicker crank ownership.** Decide who calls `ExecuteTWAPOrder` in
-   production.
-6. **Mainnet read-only checks.** Liquidity and slippage on target SOL/BTC/ETH
+1. **Venue-cranked fill on a liquid book.** Authority and trigger activation
+   are proven; the remaining step is a crank fill where the cloned book has
+   real counterparty liquidity (mainnet read-only sizing comes first).
+2. **Flicker crank scheduling.** `tools/crank_twap.py` is the scheduler
+   (`ExecuteTWAPOrder` is permissionless — no signer in its accounts); decide
+   the production poll interval and alerting, then run it against the fork TWAP
+   lifecycle.
+3. **T+1 fee operations.** `tools/claim_flight_fees.py` + `docs/FLIGHT_FEES.md`
+   cover the builder `withdraw_funds` path; run the first real withdrawal and
+   record it.
+4. **Mainnet read-only checks.** Liquidity and slippage on target SOL/BTC/ETH
    size before promising an AON stop fills in stress.

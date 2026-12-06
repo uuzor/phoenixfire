@@ -69,7 +69,7 @@ state, not a protocol step.
   phoenix_ix_builder         OK
 
 == offline python ==
-  builder offline            OK   passed: 14  failed: 0
+  builder offline            OK   passed: 19  failed: 0
   watchdog                   OK   5/5 passed
 
 == phoenix fork suites ==
@@ -78,20 +78,36 @@ state, not a protocol step.
   delegation limits          OK   5/5 passed
   exit escalation            OK   4/4 passed
   fill reconcile             OK   2/2 passed
+  class A ownership          OK
 
-suites passed: 10   failed: 0
+suites passed: 11   failed: 0
 ```
 
-### Builder offline — 14/14
+### Builder offline — 19/19
 
-Every Phase 1 CLI command round-trips against the official encoders:
+Every CLI command round-trips against the official encoders:
 `cancel_orders_by_id`, `place_limit_order_with_conditionals`,
 `place_attached_conditional_order`, `place_multi_limit_order`,
 `withdraw_to_target_leverage`, `place_twap_order`, `execute_twap_order`,
 `cancel_twap_order`, `create_twap_account`, owner-signed and
 position-authority-signed `wrap_flight`, plus `create_permission`,
-`set_permission`, and `revoke_permission`. The tests assert program id,
+`set_permission`, `revoke_permission`, `withdraw_funds` (builder fee claim),
+`claim_fees` (risk-authority protocol path), `execute_conditional_orders`
+and `ping_conditional_orders` (official keeper account ordering), and `plan`
+(adapter `Action → NativeIx` routing). The tests assert program id,
 discriminator, and the discriminator-adjacent argument bytes.
+
+### Class A ownership — PROVEN / PROVEN
+
+`python3 tests/phoenix_fork.py execproof_owner` (self-cleaning; restores the
+market authority afterwards): owner-signed conditional placement succeeds;
+the owner-signed crank is refused with `Unauthorized: Signer is not the market
+authority` (`IncorrectAuthority`) — venue-owned execution: PROVEN. With the
+fork-only patch (market authority → our crank key) the crank passes auth and
+reaches `Successfully activated selected trader` in the matching engine —
+trigger activation: PROVEN. The IOC leg then fills 0 on the fork's thin cloned
+book while a direct reduce-only sell fills, so the remaining fill step is a
+book-liquidity condition, not an authority or construction gap.
 
 ### Native-first adapter
 
@@ -100,7 +116,7 @@ class/authority decision explicit: Class A (venue-executed) is owner-signed and
 needs no delegation; Classes B/C use the scoped position authority. Bracket
 `plan()` emits one `PlaceLimitOrderWithConditionals`; ladder `plan()` emits one
 `PlaceMultiLimitOrder`; the per-leg paths survive as `fallback_plan()`. Mapping
-tests: 17/17.
+tests: 18/18 (added short-side stop mapping: less-for-long / greater-for-short).
 
 ### Oracle staleness anchoring
 
@@ -183,11 +199,23 @@ report a false pass.
    1 << 2`; position authority is `1 << 13`.
 3. **Revocation is two steps.** Re-delegating to the wallet does not clear an
    existing `(owner, session)` permission account. Zero its bits to stop it.
-4. **Stops are conditional orders.** `PlaceStopLoss` through the legacy account
-   still works, but stop placement, ratcheting and take-profit use
-   `PlacePositionConditionalOrder` against the per-trader `conditional_orders`
-   account. Phoenix's crank executes them; a permissionless third-party crank
-   remains unproven (`AuthPermissionAuthorityMismatch` in the earlier probe).
+4. **Stops are conditional orders, and execution is venue-owned.**
+   `PlaceStopLoss` through the legacy account still works, but stop placement,
+   ratcheting and take-profit use `PlacePositionConditionalOrder` against the
+   per-trader `conditional_orders` account. Class A proof
+   (`python3 tests/phoenix_fork.py execproof_owner`, 2026-12-06 rerun) shows:
+   owner-signed placement succeeds; an owner-signed `ExecuteConditionalOrders`
+   is refused with `Unauthorized: Signer is not the market authority`
+   (`IncorrectAuthority`) because the keeper permission must be granted by the
+   market authority, never by the trader. With the fork-only patch (global
+   config market authority → our crank key) the crank passes auth and reaches
+   `Successfully activated selected trader` in the matching engine; the IOC
+   leg then fills 0 on the fork's thin cloned book (`OrderIocMinimumNotMet`
+   even 50% under mark, while a direct reduce-only sell fills and closes).
+   So: the authority constraint is proven on chain, the instruction
+   construction is proven to the matching engine, and the fill itself is a
+   book-liquidity condition. The patch is simulation-only and is restored
+   afterwards; production treats execution as venue-dependent.
 5. **A delegate cannot `CancelAll`.** The session key gets
    `Incorrect authority provided`; a resting rung is cancelled by the wallet or
    by the next reduce with `cancel_existing`.
@@ -234,13 +262,16 @@ python3 tests/phoenix_fork.py user
 
 # 3. Run everything.
 bash verify_all.sh
+
+# 4. Class A ownership proof (self-cleaning; restores the market authority).
+python3 tests/phoenix_fork.py execproof_owner
 ```
 
 ## Not verified
 
-- Whether a third party can crank `ExecuteConditionalOrders`. The earlier probe
-  was rejected with an authority mismatch; execution is treated as
-  venue-dependent.
+- A venue-cranked **fill** of an owner-signed stop/TP. The authority constraint
+  and trigger activation are proven (see finding 4); the fill is a
+  book-liquidity condition that the fork's thin cloned book did not satisfy.
 - BTC/ETH execution beyond the existing SOL coverage. The earlier BTC probe
   panicked in the cloned orderbook; that is a fork-data artifact.
 - Mainnet slippage and fill probability for target position sizes.

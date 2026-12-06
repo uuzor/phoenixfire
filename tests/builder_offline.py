@@ -239,6 +239,87 @@ def t_revoke_permission():
     assert base64.b64decode(ix["data"])[8:16] == (0).to_bytes(8, "little")
 
 
+def t_withdraw_funds():
+    p = {
+        **common(),
+        "global_vault": A,
+        "trader_token_account": B,
+        "withdraw_queue": C,
+        "amount": 1000,
+    }
+    ix = one("withdraw_funds", p)
+    # withdraw_funds: 8-byte disc + 8-byte amount.
+    assert len(base64.b64decode(ix["data"])) == 8 + 8
+
+
+def t_claim_fees():
+    p = {"authority": A, "global_vault": B, "destination": C, "amount": 500}
+    ix = one("claim_fees", p)
+    assert len(base64.b64decode(ix["data"])) == 8 + 8
+    # Risk-authority path: authority signs, destination is writable.
+    by_pub = {a["pubkey"]: a for a in ix["accounts"]}
+    assert by_pub[A]["is_signer"] is True
+    assert by_pub[C]["is_writable"] is True
+
+
+def t_execute_conditional_orders():
+    p = {
+        **common(),
+        "signer": A,
+        "market_authority": B,
+        "global_trader_index": GTI,
+        "active_trader_buffer": ATB,
+        "conditional_order_index": 1,
+        "direction": "less",
+    }
+    ix = one("execute_conditional_orders", p)
+    data = base64.b64decode(ix["data"])
+    assert data[:8].hex() == "65d66e00bee2b1ec"
+    assert data[8:] == bytes([1, 1])
+    # signer is a readonly signer (index 3); permission + trader + orderbook
+    # are writable.
+    signer_acct = ix["accounts"][3]
+    assert signer_acct["pubkey"] == A
+    assert signer_acct["is_signer"] is True
+    assert signer_acct["is_writable"] is False
+
+
+def t_ping_conditional_orders():
+    p = {
+        **common(),
+        "signer": A,
+        "market_authority": B,
+        "global_trader_index": GTI,
+        "active_trader_buffer": ATB,
+    }
+    ix = one("ping_conditional_orders", p)
+    assert base64.b64decode(ix["data"]).hex() == "87aaa622d0e65b40"
+
+
+def t_plan():
+    p = {
+        "side": "long",
+        "subaccount": 0,
+        "position_size_usd": 500_000_000,
+        "execution": "venue",
+        "actions": [
+            {"kind": "place_stop", "trigger": 95_000_000, "size_usd": 10_000_000},
+            {"kind": "place_take_profit", "trigger": 105_000_000, "size_usd": 10_000_000},
+            {"kind": "reduce_market", "size_usd": 5_000_000},
+        ],
+    }
+    # `plan` prints {"calls": [...]} on the first line and the standard
+    # {"ixs": []} envelope on the second; parse the first line directly.
+    proc = subprocess.run(
+        [str(BIN), "plan", json.dumps(p)], capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stderr.strip()
+    calls = json.loads(proc.stdout.splitlines()[0])["calls"]
+    assert len(calls) == 3, calls
+    assert calls[0]["authority"] == "wallet"
+    assert calls[0]["ix"]["place_position_conditional_order"]["less"] == 95_000_000
+
+
 def main():
     if not BIN.exists():
         print(f"missing {BIN}; run cargo build -p phoenix_ix_builder", file=sys.stderr)
@@ -258,6 +339,11 @@ def main():
     check("create_permission", t_create_permission)
     check("set_permission", t_set_permission)
     check("revoke_permission", t_revoke_permission)
+    check("withdraw_funds", t_withdraw_funds)
+    check("claim_fees", t_claim_fees)
+    check("execute_conditional_orders", t_execute_conditional_orders)
+    check("ping_conditional_orders", t_ping_conditional_orders)
+    check("plan (adapter routing)", t_plan)
     print(f"\npassed: {passed}  failed: {failed}")
     return 0 if failed == 0 else 1
 
