@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import { DefaultCatchBoundary } from "@/components/DefaultCatchBoundary";
 import { NotFound } from "@/components/NotFound";
@@ -34,12 +35,17 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-  return (
-    <SolanaWalletProvider>
+  // Wallet adapters touch browser APIs: mount the provider client-side only
+  // so SSR HTML stays identical between server and first client render.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const body = (
+    <>
       <Outlet />
       <Toaster theme="dark" />
-    </SolanaWalletProvider>
+    </>
   );
+  return mounted ? <SolanaWalletProvider>{body}</SolanaWalletProvider> : body;
 }
 
 // The document. There is no index.html: the server renders <html> from here.

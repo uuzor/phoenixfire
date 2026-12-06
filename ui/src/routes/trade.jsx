@@ -25,13 +25,23 @@ export const Route = createFileRoute("/trade")({
 function TradePage() {
   const [orders, setOrders] = useState([]);
   const [mobileView, setMobileView] = useState("charts");
+
+  return (
+    <AppShell subbar={<MarketBar />}>
+      <TradeViewToggle value={mobileView} onChange={setMobileView} />
+      <TradeContent orders={orders} setOrders={setOrders} mobileView={mobileView} />
+    </AppShell>
+  );
+}
+
+function TradeContent({ orders, setOrders, mobileView }) {
   const showCharts = mobileView === "charts";
   const showTrade = mobileView === "trade";
   const { market, markets, marks } = useMarket();
   const portfolio = usePortfolio();
 
   const solMark = marks?.SOL?.price ?? markets.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
-  const collateralSol = ((portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL);
+  const collateralSol = (portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
   const buyingPowerUsd = useMemo(
     () => collateralSol * solMark * market.maxLeverage,
     [collateralSol, solMark, market.maxLeverage],
@@ -51,8 +61,7 @@ function TradePage() {
   };
 
   return (
-    <AppShell subbar={<MarketBar />}>
-      <TradeViewToggle value={mobileView} onChange={setMobileView} />
+    <>
       <div className="mt-3 grid gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_300px_336px]">
         <div className={`lg:col-span-2 xl:col-span-1 ${showCharts ? "block" : "hidden lg:block"}`}>
           <ChartPanel />
@@ -67,6 +76,6 @@ function TradePage() {
       <div className={`mt-3 ${showTrade ? "block" : "hidden"} lg:block`}>
         <BottomPanel orders={orders} portfolio={portfolio} marks={marks} buyingPowerUsd={buyingPowerUsd} solMark={solMark} />
       </div>
-    </AppShell>
+    </>
   );
 }

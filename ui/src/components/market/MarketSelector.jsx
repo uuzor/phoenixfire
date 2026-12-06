@@ -5,12 +5,20 @@ import { fmtNum } from "@/data/demo";
 import { useMarket } from "@/components/market/MarketContext";
 
 export default function MarketSelector({ open, onOpenChange }) {
-  const { market: selected, markets, setSymbol } = useMarket();
+  const { market: selected, markets, marks, setSymbol } = useMarket();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef(null);
 
-  const filtered = markets.filter((item) =>
+  const rows = markets.map((item) => {
+    const live = marks?.[item.base]?.price;
+    return {
+      ...item,
+      markPrice: Number.isFinite(live) ? live : item.fallbackPrice,
+      change24h: item.change24h ?? 0,
+    };
+  });
+  const filtered = rows.filter((item) =>
     `${item.symbol} ${item.name}`.toLowerCase().includes(query.trim().toLowerCase()),
   );
 

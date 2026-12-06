@@ -20,23 +20,23 @@ export default function MarketBar() {
 
   const change = live && stats?.prevDayMarkPrice
     ? ((stats.markPrice - stats.prevDayMarkPrice) / stats.prevDayMarkPrice) * 100
-    : market.change24h;
+    : (market.change24h ?? 0);
   const up = change >= 0;
 
-  const oracle = live && stats ? stats.oraclePrice || stats.markPrice : market.oraclePrice;
+  const oracle = (live && stats ? stats.oraclePrice || stats.markPrice : market.oraclePrice) ?? market.markPrice;
   const statsRows = [
     { label: "Oracle", value: `$${fmtNum(oracle, market.dp)}` },
     {
       label: "24h volume",
-      value: live && stats ? fmtCompactUsd(stats.dayVolumeUsd) : market.volume24h,
+      value: live && stats ? fmtCompactUsd(stats.dayVolumeUsd) : (market.volume24h ?? "—"),
     },
     {
       label: "Open interest",
-      value: live && stats ? fmtCompactUsd(stats.openInterest * stats.markPrice) : market.openInterest,
+      value: live && stats ? fmtCompactUsd(stats.openInterest * stats.markPrice) : (market.openInterest ?? "—"),
     },
     {
       label: "Funding / 1h",
-      value: live && stats ? `${(stats.fundingRate * 100).toFixed(4)}%` : market.funding,
+      value: live && stats ? `${(stats.fundingRate * 100).toFixed(4)}%` : (market.funding ?? "—"),
     },
   ];
 

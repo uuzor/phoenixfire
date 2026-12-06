@@ -1,4 +1,6 @@
-// Worker's entry: TanStack Start's default handler.
-import { createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
+import { createServerEntry, createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
 
-export default createStartHandler(defaultStreamHandler);
+// Plain TanStack Start worker entry (no platform middleware).
+const fetch = createStartHandler(defaultStreamHandler);
+
+export default createServerEntry({ fetch });

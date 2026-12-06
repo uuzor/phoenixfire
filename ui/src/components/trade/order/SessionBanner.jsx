@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { SESSION_PUBKEY, SESSION_PERMISSION_BITS } from "@/lib/phoenix";
 
 const PERM_KEY = "stratium.session";
@@ -13,8 +14,16 @@ export function sessionKey() {
   }
 }
 
+export function useSessionKey(version) {
+  const [session, setSession] = useState(null);
+  useEffect(() => {
+    setSession(sessionKey());
+  }, [version]);
+  return session;
+}
+
 export default function SessionBanner({ onAuthorize, authorizing, error }) {
-  const existing = sessionKey();
+  const existing = useSessionKey();
 
   if (!SESSION_PUBKEY) {
     return (

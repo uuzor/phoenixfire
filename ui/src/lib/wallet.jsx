@@ -1,24 +1,22 @@
-import { useMemo } from "react";
-import {
-  ConnectionProvider,
-  WalletProvider,
-} from "@solana/wallet-adapter-react";
-import { SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
-import { MAINNET_RPC_URL, assertMainnet } from "@/lib/network";
+import { useEffect, useState } from "react";
 
-// Solflare-only. Client-side signing only: the providers hold the RPC endpoint
-// and the adapter; no key material ever touches the server (there is no server
-// signing path in this app).
 export const SOLFLARE_NAME = "Solflare";
 
+// Client-only boundary: wallet-adapter modules crash the workerd SSR runtime
+// at import time, so the real provider (./wallet-client.jsx) loads via
+// dynamic import inside an effect. SSR and first client render pass children
+// through untouched (identical HTML, no hydration mismatch).
 export function SolanaWalletProvider({ children }) {
-  assertMainnet(MAINNET_RPC_URL);
-  const wallets = useMemo(() => [new SolflareWalletAdapter()], []);
-  return (
-    <ConnectionProvider endpoint={MAINNET_RPC_URL}>
-      <WalletProvider wallets={wallets} autoConnect>
-        {children}
-      </WalletProvider>
-    </ConnectionProvider>
-  );
+  const [Provider, setProvider] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    import("./wallet-client.jsx").then((m) => {
+      if (!cancelled) setProvider(() => m.SolanaWalletProvider);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!Provider) return children;
+  return <Provider>{children}</Provider>;
 }

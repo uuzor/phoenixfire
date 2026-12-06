@@ -17,7 +17,7 @@ import TrailingFields from "@/components/trade/order/TrailingFields";
 import IcebergFields from "@/components/trade/order/IcebergFields";
 import ChaseFields from "@/components/trade/order/ChaseFields";
 import FeeBadge, { VENUE_TAKER_FEE, VENUE_MAKER_FEE } from "@/components/trade/order/FeeBadge";
-import { sessionKey } from "@/components/trade/order/SessionBanner";
+import { sessionKey, useSessionKey } from "@/components/trade/order/SessionBanner";
 import { STRATEGIES } from "@/lib/strategies";
 import {
   BUILDER_FEE_BPS,
@@ -78,7 +78,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     setStatus(null);
   }, [market.symbol, type, side]);
 
-  const session = useMemo(() => sessionKey(), [sessionVersion]);
+  const session = useSessionKey(sessionVersion);
   const meta = STRATEGIES[type];
   const isLong = side === "long";
   const activeLeverage = Math.min(leverage, market.maxLeverage);
