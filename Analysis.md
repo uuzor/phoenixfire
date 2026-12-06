@@ -439,5 +439,16 @@ Standing:
   owner crank is refused (`Signer is not the market authority`), and a
   market-authority crank (fork-only patch, restored after) fires the crossed
   stop and closes the ETH position to 0 (`execproof_owner` + `execproof_fill`).
+- **Phase 6 (TS signer service):** done. `backend/src/signer/` ports the intent
+  loop to TypeScript (policy + tx + HTTP API, zero extra test deps). Verified
+  end-to-end on the Surfpool fork over HTTP: `place_stop` → atomic
+  `ratchet_stop` (single improved leg on chain) → `place_tp` → `cancel_stop`
+  (stop cleared, TP survives), plus deny gates (oversize, wrong-side,
+  no-auth, ratchet-without-stop). Notes: conditional cancels use the local
+  ix builder (the Phoenix API has no fork state); conditional placements wrap
+  with `usePositionAuthority: true` and `payer: session`; a wrapped IOC that
+  crosses nothing fails with `0x6002` and widens the reduce ladder instead of
+  denying; `/status` reports `onchainLegs` with tick-accurate USD triggers.
+  `backend/test` 68/68.
   SOL's cloned book is too thin for the conditional leg and BTC's panics —
   fork-data artifacts, not protocol gaps.
