@@ -1,0 +1,15 @@
+{
+  "name": "@phoenixfire/backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Phoenix-native strategy engines + adapter, ported from the Rust crates (strategy_engine, phoenix_adapter). Pure logic: no I/O, no RPC, no signing.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}
