@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Crosshair, Eraser, LineChart, Magnet, Maximize2, PenLine, Ruler } from "lucide-react";
 import CandleChart from "@/components/trade/CandleChart";
 import { useMarket } from "@/components/market/MarketContext";
 import { TIMEFRAMES, candlesFor } from "@/data/demo";
+import { useLiveCandles } from "@/lib/useLive";
 
 const RANGES = ["1D", "7D", "30D", "All"];
 const RANGE_SLICE = { "1D": 0.25, "7D": 0.45, "30D": 0.7, All: 1 };
@@ -19,12 +20,11 @@ export default function ChartPanel() {
   const { market } = useMarket();
   const [timeframe, setTimeframe] = useState("15m");
   const [range, setRange] = useState("All");
+  const { candles: liveCandles, live } = useLiveCandles(market.base, timeframe);
 
-  const candles = useMemo(() => {
-    const all = candlesFor(timeframe, market);
-    const slice = RANGE_SLICE[range] ?? 1;
-    return all.slice(Math.floor(all.length * (1 - slice)));
-  }, [timeframe, range, market]);
+  const all = live && liveCandles?.length ? liveCandles : candlesFor(timeframe, market);
+  const slice = RANGE_SLICE[range] ?? 1;
+  const candles = all.slice(Math.floor(all.length * (1 - slice)));
 
   return (
     <section className="flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c]">
@@ -41,6 +41,11 @@ export default function ChartPanel() {
             {tf.key}
           </button>
         ))}
+        {!live && (
+          <span className="ml-1 flex items-center gap-1 text-[10px] text-white/25" title="Delayed candles">
+            <span className="h-1 w-1 rounded-full bg-[#e2b33c]" />
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-0.5 text-white/35">
           <button
             type="button"

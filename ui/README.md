@@ -24,9 +24,14 @@ Never commit `dist/`, `.wrangler/` or `src/routeTree.gen.ts` (generated).
 
 ## How chain access works
 
-- **Reads** (markets, marks, account state): server functions in
-  `src/lib/` calling mainnet RPC. RPC endpoint comes from
-  `src/lib/network.js` (mainnet only — the app refuses anything else).
+- **Reads, streaming**: live L2 book, mark prices, candles, fills and market
+  stats stream over Phoenix WS (`wss://perp-api.phoenix.trade/v1/ws`,
+  `src/lib/live.js` + `src/lib/useLive.js`) with REST/mock fallbacks and a
+  delayed-data dot when the socket is down. Browser-direct: public data, no
+  secret involved.
+- **Reads, account state**: trader positions/legs/collateral via mainnet RPC
+  from the browser (`usePortfolio`); moves server-side if a keyed RPC is
+  ever needed.
 - **Writes** (placements, cancels, delegation): built in the browser and
   signed by the connected Solana wallet. The server never sees a key.
 - **Markets**: `src/lib/markets.js` — SOL/BTC/ETH perps from

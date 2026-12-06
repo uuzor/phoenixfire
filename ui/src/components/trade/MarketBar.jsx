@@ -3,17 +3,41 @@ import { ChevronDown } from "lucide-react";
 import { fmtNum } from "@/data/demo";
 import { useMarket } from "@/components/market/MarketContext";
 import MarketSelector from "@/components/market/MarketSelector";
+import { useLiveStats } from "@/lib/useLive";
+
+function fmtCompactUsd(v) {
+  const n = Number(v) || 0;
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${fmtNum(n, 0)}`;
+}
 
 export default function MarketBar() {
   const { market } = useMarket();
   const [open, setOpen] = useState(false);
-  const up = market.change24h >= 0;
+  const { stats, live } = useLiveStats(market.base);
 
-  const stats = [
-    { label: "Oracle", value: `$${fmtNum(market.oraclePrice, market.dp)}` },
-    { label: "24h volume", value: market.volume24h },
-    { label: "Open interest", value: market.openInterest },
-    { label: "Funding / 1h", value: market.funding },
+  const change = live && stats?.prevDayMarkPrice
+    ? ((stats.markPrice - stats.prevDayMarkPrice) / stats.prevDayMarkPrice) * 100
+    : market.change24h;
+  const up = change >= 0;
+
+  const oracle = live && stats ? stats.oraclePrice || stats.markPrice : market.oraclePrice;
+  const statsRows = [
+    { label: "Oracle", value: `$${fmtNum(oracle, market.dp)}` },
+    {
+      label: "24h volume",
+      value: live && stats ? fmtCompactUsd(stats.dayVolumeUsd) : market.volume24h,
+    },
+    {
+      label: "Open interest",
+      value: live && stats ? fmtCompactUsd(stats.openInterest * stats.markPrice) : market.openInterest,
+    },
+    {
+      label: "Funding / 1h",
+      value: live && stats ? `${(stats.fundingRate * 100).toFixed(4)}%` : market.funding,
+    },
   ];
 
   return (
@@ -44,16 +68,17 @@ export default function MarketBar() {
           <div className="flex shrink-0 items-baseline gap-1.5">
             <span className="tnum text-[13px] font-semibold">
               {fmtNum(market.markPrice, market.dp)}
+              {!market.live && <span className="ml-1 text-[9px] font-normal text-white/30">cached</span>}
             </span>
             <span className={`tnum text-[11px] ${up ? "text-[#00c087]" : "text-[#ff6b6b]"}`}>
               {up ? "+" : ""}
-              {market.change24h.toFixed(2)}%
+              {change.toFixed(2)}%
             </span>
           </div>
 
           <span className="h-4 w-px shrink-0 bg-white/10" />
 
-          {stats.map((stat) => (
+          {statsRows.map((stat) => (
             <div key={stat.label} className="flex shrink-0 items-baseline gap-1.5">
               <span className="text-[11px] text-white/35">{stat.label}</span>
               <span className="tnum text-[12px] text-white/80">{stat.value}</span>

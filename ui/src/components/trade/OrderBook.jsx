@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { fmtNum, fmtTime, orderBook, recentTrades } from "@/data/demo";
+import { fmtNum, fmtTime, orderBook as mockBook, recentTrades as mockTrades } from "@/data/demo";
 import { useMarket } from "@/components/market/MarketContext";
+import { useLiveBook, useLiveTrades } from "@/lib/useLive";
 
 function BookRow({ price, qty, depth, side, dp }) {
   return (
@@ -25,8 +26,17 @@ function BookRow({ price, qty, depth, side, dp }) {
 export default function OrderBook() {
   const { market } = useMarket();
   const [tab, setTab] = useState("book");
-  const { asks, bids } = useMemo(() => orderBook(market), [market]);
-  const trades = useMemo(() => recentTrades(18, market), [market]);
+  const { book: liveBook, live: bookLive } = useLiveBook(market.base);
+  const { trades: liveTrades, live: tradesLive } = useLiveTrades(market.base);
+
+  const { asks, bids } = useMemo(
+    () => (bookLive && liveBook ? liveBook : mockBook(market)),
+    [bookLive, liveBook, market],
+  );
+  const trades = useMemo(
+    () => (tradesLive && liveTrades.length ? liveTrades : mockTrades(18, market)),
+    [tradesLive, liveTrades, market],
+  );
 
   const maxTotal = Math.max(...asks.map((a) => a.total), ...bids.map((b) => b.total));
   const bestAsk = asks[asks.length - 1].price;
@@ -55,7 +65,10 @@ export default function OrderBook() {
             )}
           </button>
         ))}
-        <span className="ml-auto pr-1 text-[10px] text-white/25">0.1</span>
+        <span className="ml-auto flex items-center gap-1.5 pr-1 text-[10px] text-white/25">
+          {!bookLive && <span className="h-1 w-1 rounded-full bg-[#e2b33c]" title="Delayed book" />}
+          0.1
+        </span>
       </div>
 
       <div className="grid grid-cols-3 px-3 pb-1 pt-2 text-[10px] text-white/30">
@@ -104,7 +117,7 @@ export default function OrderBook() {
         <div className="flex-1">
           {trades.map((trade, index) => (
             <div
-              key={index}
+              key={`${trade.t}-${index}`}
               className="grid grid-cols-3 px-3 py-[3.5px] text-[11px] hover:bg-white/[0.02]"
             >
               <span className={`tnum ${trade.up ? "text-[#00c087]" : "text-[#ff6b6b]"}`}>
