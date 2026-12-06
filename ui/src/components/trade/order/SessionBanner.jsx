@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { SESSION_PUBKEY, SESSION_PERMISSION_BITS } from "@/lib/phoenix";
+import { useSignerStatus } from "@/lib/useSignerService";
 
 const PERM_KEY = "stratium.session";
 
@@ -22,6 +23,31 @@ export function useSessionKey(version) {
   return session;
 }
 
+// Live service state via the same-origin server proxy (the bearer token
+// stays on the server). Rendered under both banner states so the operator
+// sees at a glance whether the loop runner is reachable and funded.
+function ServiceState() {
+  const { status, error } = useSignerStatus();
+  if (error) return <p className="text-[#ff6b6b]">Signer service unreachable: {String(error).slice(0, 120)}</p>;
+  if (!status) return <p className="text-white/30">Checking signer service…</p>;
+  if (!status.configured) {
+    return (
+      <p className="text-white/30">
+        Signer service URL not set on the server (operator: set
+        <span className="mono"> SIGNER_API_URL</span> +<span className="mono"> SIGNER_API_TOKEN</span> as Worker vars).
+      </p>
+    );
+  }
+  if (!status.ok) return <p className="text-[#ff6b6b]">Signer service error: {String(status.error ?? "unknown").slice(0, 120)}</p>;
+  const legs = (status.onchainLegs ?? []).length;
+  const actions = status.permission?.actionsLeft ?? "?";
+  return (
+    <p className="text-white/30">
+      Service online{status.network ? ` · ${status.network}` : ""} · {legs} live leg{legs === 1 ? "" : "s"} · {actions} delegated actions left.
+    </p>
+  );
+}
+
 export default function SessionBanner({ onAuthorize, authorizing, error }) {
   const existing = useSessionKey();
 
@@ -37,29 +63,31 @@ export default function SessionBanner({ onAuthorize, authorizing, error }) {
 
   if (existing) {
     return (
-      <div className="flex items-center justify-between rounded-lg border border-[#00c087]/30 bg-[#00c087]/[0.06] p-2.5 text-[11px] text-white/70">
-        <span>
-          Session authorized
-          <span className="mono text-white/40"> · {(existing.expiresAt * 1000 ? new Date(existing.expiresAt * 1000).toLocaleDateString() : "")}</span>
-        </span>
-        <button
-          type="button"
-          onClick={() => {
-            try {
-              localStorage.removeItem(PERM_KEY);
-            } catch {
-              /* ignore */
-            }
-            onAuthorize?.(null);
-          }}
-          className="text-white/40 hover:text-white/70 hover:underline"
-        >
-          Revoke locally
-        </button>
+      <div className="space-y-1.5 rounded-lg border border-[#00c087]/30 bg-[#00c087]/[0.06] p-2.5 text-[11px] text-white/70">
+        <div className="flex items-center justify-between">
+          <span>
+            Session authorized
+            <span className="mono text-white/40"> · {(existing.expiresAt * 1000 ? new Date(existing.expiresAt * 1000).toLocaleDateString() : "")}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                localStorage.removeItem(PERM_KEY);
+              } catch {
+                /* ignore */
+              }
+              onAuthorize?.(null);
+            }}
+            className="text-white/40 hover:text-white/70 hover:underline"
+          >
+            Revoke locally
+          </button>
+        </div>
+        <ServiceState />
       </div>
     );
   }
-
   return (
     <div className="space-y-2 rounded-lg border border-[#e2b33c]/30 bg-[#e2b33c]/[0.06] p-2.5 text-[11px] leading-relaxed text-white/70">
       <p>
@@ -80,6 +108,7 @@ export default function SessionBanner({ onAuthorize, authorizing, error }) {
       <p className="text-[10.5px] text-white/30">
         Bits {SESSION_PERMISSION_BITS.toString()} · revoke on-chain by re-delegating + zeroing bits.
       </p>
+      <ServiceState />
     </div>
   );
 }

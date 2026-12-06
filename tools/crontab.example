@@ -1,0 +1,33 @@
+# Stratium operator crontab (production host). See docs/OPERATIONS.md.
+#
+# Install: copy the lines you need into `crontab -e` on the host that runs
+# them (cron host = signer host for watchdog/fees; TWAP crank can be anywhere
+# with mainnet RPC). Fill every <PLACEHOLDER> first; leave MAILTO valid —
+# cron mail IS the paging path when no webhook is set.
+#
+# Secrets (SIGNER_API_TOKEN) live in this file (0600, operator-owned) or in
+# a sourced env file — never in the repo. The token must equal the service's
+# SESSION_API_TOKEN (backend/.env) and the UI's SIGNER_API_TOKEN Worker secret.
+
+MAILTO=operator@example.com
+PATH=/opt/phoenixfire/.venv/bin:/usr/local/bin:/usr/bin:/bin
+SIGNER_API_URL=http://127.0.0.1:8787
+SIGNER_API_TOKEN=<same-as-service-SESSION_API_TOKEN>
+
+# --- Watchdog: signer health, fee float, delegation budget, leg tracking.
+# Stdlib only; no venv needed, but PATH above is harmless. Every 5 minutes.
+*/5 * * * * /usr/bin/python3 /opt/phoenixfire/tools/watchdog.py --min-actions 25 --expect-network mainnet-beta >>/var/log/phoenixfire/watchdog.log 2>&1
+
+# --- TWAP crank: one line per live schedule. --once lets cron be the
+# scheduler (no daemon to babysit); a 1-minute cadence advances each schedule
+# ~4 slices/hour at worst, faster than most TWAP horizons need.
+# The transfer/order JSON snapshots come from the original PlaceTWAPOrder
+# construction (same {"pubkey","is_signer","is_writable"} shape
+# phoenix_ix_builder emits); store them under ops/, 0600.
+# * * * * * /usr/bin/python3 /opt/phoenixfire/tools/crank_twap.py --twap-account <TWAP_ACCOUNT> --transfer-accounts /opt/phoenixfire/ops/twap-<id>-transfer.json --order-accounts /opt/phoenixfire/ops/twap-<id>-orders.json --once --keypair phoenix_crank >>/var/log/phoenixfire/twap.log 2>&1
+
+# --- T+1 builder fee claim: daily, after settlement. Builder-signed
+# withdraw_funds (NEVER --claim-protocol-fees: that path is the risk
+# authority's, not ours). Dry-run first whenever args change; see
+# docs/FLIGHT_FEES.md for the full checklist.
+# 30 7 * * * /usr/bin/python3 /opt/phoenixfire/tools/claim_flight_fees.py --builder-keypair phoenix_trader --amount <BASE_UNITS> --global-vault <VAULT> --token-account <BUILDER_TOKEN_ACCT> --withdraw-queue <QUEUE_FROM_GLOBAL_CONFIG> >>/var/log/phoenixfire/fees.log 2>&1

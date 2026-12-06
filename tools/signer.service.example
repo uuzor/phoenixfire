@@ -1,0 +1,29 @@
+# Example systemd unit for the signer service. Install as
+# /etc/systemd/system/phoenix-signer.service (root), then:
+#   systemctl daemon-reload && systemctl enable --now phoenix-signer
+#
+# The session key and bearer token live ONLY in EnvironmentFile
+# (/opt/phoenixfire/backend/.env, 0600, phoenix:phoenix) — copied from
+# backend/.env.example and filled in. Never commit that file.
+[Unit]
+Description=Phoenix signer service (delegated session intents)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=phoenix
+Group=phoenix
+WorkingDirectory=/opt/phoenixfire/backend
+EnvironmentFile=/opt/phoenixfire/backend/.env
+ExecStart=/usr/bin/node dist/src/signer/main.js
+Restart=on-failure
+RestartSec=10
+# Least privilege: no new privileges, private /tmp. The port (default 8787)
+# must ALSO be firewalled: only the cron host (localhost) and the UI's
+# server-side fetch path may reach it. See docs/OPERATIONS.md.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
