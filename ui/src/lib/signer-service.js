@@ -73,21 +73,36 @@ async function fetchWithTimeout(url, init, ms) {
   }
 }
 
-export const getSignerStatus = createServerFn({ method: "GET" }).handler(async () => {
-  const { baseUrl, token } = serviceConfig();
-  if (!baseUrl || !token) return { configured: false };
-  try {
-    const res = await fetchWithTimeout(
-      `${baseUrl}/status`,
-      { headers: { Authorization: `Bearer ${token}` } },
-      10_000,
-    );
-    if (!res.ok) return { configured: true, ok: false, error: `HTTP ${res.status}` };
-    return { configured: true, ...pickStatus(await res.json()) };
-  } catch (e) {
-    return { configured: true, ok: false, error: e?.name === "AbortError" ? "timeout" : (e?.message ?? String(e)).slice(0, 160) };
-  }
-});
+export const getSignerStatus = createServerFn({ method: "GET" })
+  .validator((data) => {
+    // Optional wallet scope: the browser passes the connected wallet so the
+    // banner shows ITS delegation (open mode). Absent = service default.
+    if (data === undefined || data === null) return {};
+    if (typeof data !== "object" || Array.isArray(data)) throw new Error("status filter must be an object");
+    const { wallet } = data;
+    if (wallet !== undefined && typeof wallet !== "string") throw new Error("wallet must be a base58 string");
+    return wallet ? { wallet } : {};
+  })
+  .handler(async ({ data }) => {
+    const { baseUrl, token } = serviceConfig();
+    if (!baseUrl || !token) return { configured: false };
+    const query = data?.wallet ? `?wallet=${encodeURIComponent(data.wallet)}` : "";
+    try {
+      const res = await fetchWithTimeout(
+        `${baseUrl}/status${query}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        10_000,
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const detail = body && typeof body.error === "string" ? `: ${body.error}` : "";
+        return { configured: true, ok: false, error: `HTTP ${res.status}${detail}`.slice(0, 200) };
+      }
+      return { configured: true, ...pickStatus(await res.json()) };
+    } catch (e) {
+      return { configured: true, ok: false, error: e?.name === "AbortError" ? "timeout" : (e?.message ?? String(e)).slice(0, 160) };
+    }
+  });
 
 export const postSignerIntent = createServerFn({ method: "POST" })
   .validator((data) => {

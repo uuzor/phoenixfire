@@ -53,6 +53,10 @@ import type { SignerConfig } from "./config.js";
 
 export interface Intent {
   kind: string;
+  /** Trader wallet the intent acts on. Defaults to the service's configured
+   * wallet (single-user mode); required in open mode. Delegation is verified
+   * on-chain per intent, so a spoofed wallet fails closed. */
+  wallet?: string;
   symbol?: string;
   side?: string;
   trigger?: number;
@@ -91,12 +95,43 @@ export class SignerService {
     ...DEFAULT_POLICY,
     exitLadderBps: [...DEFAULT_POLICY.exitLadderBps],
   };
-  private limiter = new RateLimiter(DEFAULT_POLICY.maxIntentsPerMin);
+  private limiters = new Map<string, RateLimiter>();
+  /** In-memory tracking is per (wallet, symbol): the chain is the source of
+   * truth, these maps just remember what this process placed. */
   private liveStops = new Map<string, bigint>();
   private tpLive = new Map<string, bigint>();
   private log: IntentResult[] = [];
   private alerts: AlertRec[] = [];
-  private positionSeed = new Map<number, bigint>();
+  private positionSeed = new Map<string, bigint>();
+
+  private trackKey(wallet: string, symbol: string): string {
+    return `${wallet}:${symbol}`;
+  }
+
+  private seedKey(wallet: string, assetId: number): string {
+    return `${wallet}:${assetId}`;
+  }
+
+  private limiterFor(wallet: string): RateLimiter {
+    let l = this.limiters.get(wallet);
+    if (!l) {
+      l = new RateLimiter(DEFAULT_POLICY.maxIntentsPerMin);
+      this.limiters.set(wallet, l);
+    }
+    return l;
+  }
+
+  /** Resolve which trader wallet an intent or status read targets. Unknown
+   * or missing wallets are denied, never defaulted silently. */
+  private resolveWallet(intentWallet?: string): string {
+    const raw = intentWallet ?? this.cfg.defaultWallet;
+    if (!raw) throw new Error("no wallet: pass intent.wallet (or set TRADER_WALLET)");
+    try {
+      return new PublicKey(raw).toBase58();
+    } catch {
+      throw new Error(`unknown wallet ${String(raw).slice(0, 44)}`);
+    }
+  }
 
   constructor(private cfg: SignerConfig) {
     this.sessionKey = new PublicKey(ed25519.getPublicKey(cfg.sessionSecret.slice(0, 32))).toBase58();
@@ -106,24 +141,35 @@ export class SignerService {
 
   // -- introspection ----------------------------------------------------
 
-  async status() {
+  async status(forWallet?: string) {
+    const wallet = this.resolveWallet(forWallet);
     const client = getClient(this.cfg);
     const [trader, permission, legs] = await Promise.all([
-      readTrader(this.connection, client, this.cfg.traderWallet).catch(() => null),
-      readPermission(this.connection, this.cfg.traderWallet, this.sessionKey).catch(() => null),
-      readConditionalLegs(this.connection, client, this.cfg.traderWallet).catch((): CondLeg[] => []),
+      readTrader(this.connection, client, wallet).catch(() => null),
+      readPermission(this.connection, wallet, this.sessionKey).catch(() => null),
+      readConditionalLegs(this.connection, client, wallet).catch((): CondLeg[] => []),
     ]);
+    const stops: Record<string, string> = {};
+    const tps: Record<string, string> = {};
+    for (const [k, v] of this.liveStops.entries()) {
+      const [w, s] = k.split(":");
+      if (w === wallet && s !== undefined) stops[s] = v.toString();
+    }
+    for (const [k, v] of this.tpLive.entries()) {
+      const [w, s] = k.split(":");
+      if (w === wallet && s !== undefined) tps[s] = v.toString();
+    }
     return {
       ok: true,
       network: this.cfg.forkMode ? "fork" : "mainnet-beta",
       session: this.sessionKey,
-      wallet: this.cfg.traderWallet,
+      wallet,
       positions:
         trader == null
           ? null
           : Object.fromEntries([...trader.positions.entries()].map(([k, v]) => [String(k), v.toString()])),
-      liveStops: Object.fromEntries([...this.liveStops.entries()].map(([k, v]) => [k, v.toString()])),
-      tpLive: Object.fromEntries([...this.tpLive.entries()].map(([k, v]) => [k, v.toString()])),
+      liveStops: stops,
+      tpLive: tps,
       onchainLegs: legs,
       permission: permission && {
         bits: permission.bits.toString(),
@@ -139,7 +185,7 @@ export class SignerService {
     const bal = await this.connection.getBalance(new PublicKey(this.sessionKey)).catch((): null => null);
     return {
       session: this.sessionKey,
-      wallet: this.cfg.traderWallet,
+      wallet: this.cfg.defaultWallet,
       sessionLamports: bal === null ? null : bal.toString(),
       fork: this.cfg.forkMode,
     };
@@ -159,7 +205,13 @@ export class SignerService {
     const intent = (raw ?? {}) as Intent;
     const kind = typeof intent.kind === "string" ? intent.kind : "";
     if (!this.policy.allowed.has(kind)) return this.deny(`kind '${kind}' is not on the allowlist`);
-    if (!this.limiter.take()) return this.deny("rate limit exceeded");
+    let wallet: string;
+    try {
+      wallet = this.resolveWallet(intent.wallet);
+    } catch (e) {
+      return this.deny(String((e as Error)?.message ?? e));
+    }
+    if (!this.limiterFor(wallet).take()) return this.deny("rate limit exceeded");
 
     const symbol = typeof intent.symbol === "string" ? intent.symbol.toUpperCase() : this.cfg.defaultSymbol;
     let market: ReturnType<typeof serviceMarket>;
@@ -181,15 +233,15 @@ export class SignerService {
 
     switch (kind) {
       case "place_stop":
-        return this.placeStop(intent, market.symbol, side);
+        return this.placeStop(intent, wallet, market.symbol, side);
       case "cancel_stop":
-        return this.cancelStop(symbol);
+        return this.cancelStop(wallet, symbol);
       case "ratchet_stop":
-        return this.ratchetStop(intent, market.symbol, side);
+        return this.ratchetStop(intent, wallet, market.symbol, side);
       case "reduce":
-        return this.reduce(intent, market.symbol, side);
+        return this.reduce(intent, wallet, market.symbol, side);
       case "place_tp":
-        return this.placeTp(intent, market.symbol, side);
+        return this.placeTp(intent, wallet, market.symbol, side);
       default:
         return this.deny("unreachable");
     }
@@ -217,26 +269,24 @@ export class SignerService {
     return rec;
   }
 
-  private async exposure(assetId: number): Promise<bigint> {
+  private async exposure(wallet: string, assetId: number): Promise<bigint> {
     const client = getClient(this.cfg);
     try {
-      const t = await readTrader(this.connection, client, this.cfg.traderWallet);
+      const t = await readTrader(this.connection, client, wallet);
       return t.positions.get(assetId) ?? 0n;
     } catch {
-      return this.positionSeed.get(assetId) ?? 0n;
+      return this.positionSeed.get(this.seedKey(wallet, assetId)) ?? 0n;
     }
   }
 
-  private async permissionUsable(): Promise<boolean> {
-    const p = await readPermission(this.connection, this.cfg.traderWallet, this.sessionKey).catch(
-      () => null,
-    );
+  private async permissionUsable(wallet: string): Promise<boolean> {
+    const p = await readPermission(this.connection, wallet, this.sessionKey).catch(() => null);
     if (p === null) return false;
     const nowS = BigInt(Math.floor(Date.now() / 1000));
     return (p.bits & SESSION_PERMISSION_BITS) !== 0n && p.expiresAt > nowS && p.actionsLeft !== 0n;
   }
 
-  private async placeStop(intent: Intent, symbol: string, side: "long" | "short"): Promise<IntentResult> {
+  private async placeStop(intent: Intent, wallet: string, symbol: string, side: "long" | "short"): Promise<IntentResult> {
     const trigU = BigInt(Math.trunc(Number(intent.trigger ?? 0)));
     if (!(trigU > 0n)) return this.deny("trigger must be positive");
     const ref = intent.ref_price != null ? Number(intent.ref_price) : null;
@@ -248,22 +298,22 @@ export class SignerService {
     }
     const pxU = BigInt(Math.trunc((ref ?? mark) * 1e6));
     const market = serviceMarket(symbol);
-    const pos = await this.exposure(market.assetId);
+    const pos = await this.exposure(wallet, market.assetId);
     const exposure = side === "long" ? pos : -pos;
     const problem = checkPlaceStop({
       side,
       triggerU: trigU,
       markU: pxU,
       exposureLots: exposure,
-      condExists: await this.condExists(),
+      condExists: await this.condExists(wallet),
       minDistanceBps: this.policy.minDistanceBps,
     });
     if (problem) return this.deny(problem);
-    if (!(await this.permissionUsable())) {
+    if (!(await this.permissionUsable(wallet))) {
       return this.deny("delegation not usable (permission missing, expired, or out of actions)");
     }
     try {
-      await this.ensureCond();
+      await this.ensureCond(wallet);
       const client = getClient(this.cfg);
       const t = await usdToTicks(client, symbol, Number(trigU) / 1e6);
       const basis = side === "long" ? t : t;
@@ -271,7 +321,7 @@ export class SignerService {
       const ix = await buildDelegatedConditional({
         client,
         plainClient: getPlainClient(this.cfg),
-        authority: asAuth(this.cfg.traderWallet),
+        authority: asAuth(wallet),
         session: this.sessionKey,
         symbol,
         kind: "stop",
@@ -283,22 +333,23 @@ export class SignerService {
         builderSubaccountIndex: this.cfg.builderSubaccountIndex,
       });
       const sig = await sendWithWallet({ wallet: this.wallet, ixs: withBudget([ix]), connection: this.connection });
-      this.liveStops.set(symbol, trigU);
+      this.liveStops.set(this.trackKey(wallet, symbol), trigU);
       return this.allow(sig, `stop ${trigU} ${symbol}/${side}`);
     } catch (e) {
       return this.deny(`chain rejected: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
     }
   }
 
-  private async cancelStop(symbol: string): Promise<IntentResult> {
-    if (!this.liveStops.has(symbol)) return this.deny("no live stop");
-    if (!(await this.permissionUsable())) return this.deny("delegation not usable");
+  private async cancelStop(wallet: string, symbol: string): Promise<IntentResult> {
+    const key = this.trackKey(wallet, symbol);
+    if (!this.liveStops.has(key)) return this.deny("no live stop");
+    if (!(await this.permissionUsable(wallet))) return this.deny("delegation not usable");
     try {
       const client = getClient(this.cfg);
       // Cancel by on-chain lookup: hardcoded index 1 goes stale after any
       // ratchet/replace cycle (legs live at 1,2,3...). Cancel every live
       // stop leg for this symbol instead.
-      const legs = await readConditionalLegs(this.connection, client, this.cfg.traderWallet);
+      const legs = await readConditionalLegs(this.connection, client, wallet);
       const stops = legs.filter((l) => l.kind === "stop" && serviceMarket(symbol).assetId === l.assetId);
       const ixs: unknown[] = [];
       for (const leg of stops) {
@@ -306,7 +357,7 @@ export class SignerService {
           ixs.push(
             ...(await buildCancelConditional({
               client,
-              authority: asAuth(this.cfg.traderWallet),
+              authority: asAuth(wallet),
               session: this.sessionKey,
               symbol,
               index: leg.index,
@@ -319,17 +370,17 @@ export class SignerService {
       }
       if (ixs.length === 0) return this.deny("no live leg to cancel");
       const sig = await sendWithWallet({ wallet: this.wallet, ixs: withBudget(ixs), connection: this.connection });
-      this.liveStops.delete(symbol);
+      this.liveStops.delete(key);
       return this.allow(sig, "stop cancelled");
     } catch (e) {
       return this.deny(`chain rejected: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
     }
   }
 
-  private async ratchetStop(intent: Intent, symbol: string, side: "long" | "short"): Promise<IntentResult> {
+  private async ratchetStop(intent: Intent, wallet: string, symbol: string, side: "long" | "short"): Promise<IntentResult> {
     const trigU = BigInt(Math.trunc(Number(intent.trigger ?? 0)));
     if (!(trigU > 0n)) return this.deny("trigger must be positive");
-    const live = this.liveStops.get(symbol) ?? null;
+    const live = this.liveStops.get(this.trackKey(wallet, symbol)) ?? null;
     let mark: number;
     try {
       mark = await markPriceUsd(symbol);
@@ -338,12 +389,12 @@ export class SignerService {
     }
     const problem = checkRatchet({ side, liveStop: live, triggerU: trigU, markU: BigInt(Math.trunc(mark * 1e6)) });
     if (problem) return this.deny(problem);
-    if (!(await this.permissionUsable())) return this.deny("delegation not usable");
+    if (!(await this.permissionUsable(wallet))) return this.deny("delegation not usable");
     try {
       const client = getClient(this.cfg);
       // Same on-chain lookup as cancelStop: cancel every live stop leg for
       // this symbol, then place the improved stop atomically.
-      const legs = await readConditionalLegs(this.connection, client, this.cfg.traderWallet);
+      const legs = await readConditionalLegs(this.connection, client, wallet);
       const stops = legs.filter((l) => l.kind === "stop" && serviceMarket(symbol).assetId === l.assetId);
       const ixs: unknown[] = [];
       for (const leg of stops) {
@@ -351,7 +402,7 @@ export class SignerService {
           ixs.push(
             ...(await buildCancelConditional({
               client,
-              authority: asAuth(this.cfg.traderWallet),
+              authority: asAuth(wallet),
               session: this.sessionKey,
               symbol,
               index: leg.index,
@@ -368,7 +419,7 @@ export class SignerService {
         await buildDelegatedConditional({
           client,
           plainClient: getPlainClient(this.cfg),
-          authority: asAuth(this.cfg.traderWallet),
+          authority: asAuth(wallet),
           session: asAuth(this.sessionKey),
           symbol: asSymbol(symbol),
           kind: "stop",
@@ -381,14 +432,14 @@ export class SignerService {
         }),
       );
       const sig = await sendWithWallet({ wallet: this.wallet, ixs: withBudget(ixs), connection: this.connection });
-      this.liveStops.set(symbol, trigU);
+      this.liveStops.set(this.trackKey(wallet, symbol), trigU);
       return this.allow(sig, `atomic ratchet -> ${trigU}`);
     } catch (e) {
       return this.deny(`chain rejected: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
     }
   }
 
-  private async reduce(intent: Intent, symbol: string, side: "long" | "short"): Promise<IntentResult> {
+  private async reduce(intent: Intent, wallet: string, symbol: string, side: "long" | "short"): Promise<IntentResult> {
     const market = serviceMarket(symbol);
     let sizeLots: bigint;
     if (intent.size_lots != null) {
@@ -416,7 +467,7 @@ export class SignerService {
       return this.deny(`mark unavailable: ${(e as Error).message}`);
     }
     const ref = intent.ref_price != null ? Number(intent.ref_price) : null;
-    const pos = await this.exposure(market.assetId);
+    const pos = await this.exposure(wallet, market.assetId);
     const before = side === "long" ? pos : -pos;
     const problem = checkReduce({
       sizeLots,
@@ -427,7 +478,7 @@ export class SignerService {
       reduceOnlyOptOut: false,
     });
     if (problem) return this.deny(problem);
-    if (!(await this.permissionUsable())) return this.deny("delegation not usable");
+    if (!(await this.permissionUsable(wallet))) return this.deny("delegation not usable");
     try {
       const client = getClient(this.cfg);
       const lotsToBaseUnits = (lots: bigint): string => {
@@ -442,7 +493,7 @@ export class SignerService {
         const cap = side === "long" ? mark * (1 - bps / 10_000) : mark * (1 + bps / 10_000);
         const ix = await buildDelegatedMarket({
           client,
-          authority: asAuth(this.cfg.traderWallet),
+          authority: asAuth(wallet),
           session: this.sessionKey,
           symbol,
           bid: !exitSideIsAsk,
@@ -453,7 +504,7 @@ export class SignerService {
         });
         try {
           const sig = await sendWithWallet({ wallet: this.wallet, ixs: withBudget([ix]), connection: this.connection });
-          const afterPos = await this.exposure(market.assetId);
+          const afterPos = await this.exposure(wallet, market.assetId);
           const after = side === "long" ? afterPos : -afterPos;
           const filled = before - after;
           if (filled > 0n) {
@@ -478,7 +529,7 @@ export class SignerService {
     }
   }
 
-  private async placeTp(intent: Intent, symbol: string, side: "long" | "short"): Promise<IntentResult> {
+  private async placeTp(intent: Intent, wallet: string, symbol: string, side: "long" | "short"): Promise<IntentResult> {
     const trigU = BigInt(Math.trunc(Number(intent.trigger ?? 0)));
     if (!(trigU > 0n)) return this.deny("trigger must be positive");
     const ref = intent.ref_price != null ? Number(intent.ref_price) : null;
@@ -490,25 +541,25 @@ export class SignerService {
     }
     const pxU = BigInt(Math.trunc((ref ?? mark) * 1e6));
     const market = serviceMarket(symbol);
-    const pos = await this.exposure(market.assetId);
+    const pos = await this.exposure(wallet, market.assetId);
     const problem = checkPlaceTp({
       side,
       triggerU: trigU,
       markU: pxU,
       exposureLots: side === "long" ? pos : -pos,
-      condExists: await this.condExists(),
+      condExists: await this.condExists(wallet),
       minDistanceBps: this.policy.minDistanceBps,
     });
     if (problem) return this.deny(problem);
-    if (!(await this.permissionUsable())) return this.deny("delegation not usable");
+    if (!(await this.permissionUsable(wallet))) return this.deny("delegation not usable");
     try {
-      await this.ensureCond();
+      await this.ensureCond(wallet);
       const client = getClient(this.cfg);
       const t = await usdToTicks(client, symbol, Number(trigU) / 1e6);
       const ix = await buildDelegatedConditional({
         client,
         plainClient: getPlainClient(this.cfg),
-        authority: asAuth(this.cfg.traderWallet),
+        authority: asAuth(wallet),
         session: this.sessionKey,
         symbol,
         kind: "take-profit",
@@ -520,19 +571,19 @@ export class SignerService {
         builderSubaccountIndex: this.cfg.builderSubaccountIndex,
       });
       const sig = await sendWithWallet({ wallet: this.wallet, ixs: withBudget([ix]), connection: this.connection });
-      this.tpLive.set(symbol, trigU);
+      this.tpLive.set(this.trackKey(wallet, symbol), trigU);
       return this.allow(sig, `tp ${trigU} ${symbol}/${side}`);
     } catch (e) {
       return this.deny(`chain rejected: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
     }
   }
 
-  private async condExists(): Promise<boolean> {
+  private async condExists(wallet: string): Promise<boolean> {
     try {
       const client = getClient(this.cfg);
       const { getPhoenixConditionalOrdersAddress } = await import("@ellipsis-labs/rise");
       const traderAccount = await client.pda.getTraderAddress({
-        authority: asAuth(this.cfg.traderWallet),
+        authority: asAuth(wallet),
         traderPdaIndex: 0,
         subaccountIndex: 0,
       });
@@ -544,11 +595,11 @@ export class SignerService {
     }
   }
 
-  private async ensureCond(): Promise<void> {
-    if (await this.condExists()) return;
+  private async ensureCond(wallet: string): Promise<void> {
+    if (await this.condExists(wallet)) return;
     const client = getClient(this.cfg);
     const ix = await client.ixs.buildCreateConditionalOrdersAccount({
-      authority: asAuth(this.cfg.traderWallet),
+      authority: asAuth(wallet),
       positionAuthority: asAuth(this.sessionKey),
       payer: asAuth(this.sessionKey),
       capacity: 16,
@@ -558,14 +609,14 @@ export class SignerService {
     await sendWithWallet({ wallet: this.wallet, ixs: withBudget([ix]), connection: this.connection });
   }
 
-  private async cancelAll(): Promise<string> {
+  private async cancelAll(wallet: string): Promise<string> {
     const client = getClient(this.cfg);
     const markets = ["SOL", "BTC", "ETH"];
     let last = "";
     for (const symbol of markets) {
       try {
         const ix = await client.ixs.buildCancelAll({
-          authority: asAuth(this.cfg.traderWallet),
+          authority: asAuth(wallet),
           positionAuthority: asAuth(this.sessionKey),
           symbol: asSymbol(symbol),
           traderPdaIndex: 0,
@@ -633,21 +684,34 @@ function authorized(req: IncomingMessage, token: string): boolean {
 }
 
 export function createHandler(svc: SignerService, apiToken: string) {
+  const pathOf = (url: string | undefined): { path: string; query: URLSearchParams } => {
+    try {
+      const u = new URL(url ?? "/", "http://x");
+      return { path: u.pathname, query: u.searchParams };
+    } catch {
+      return { path: url ?? "/", query: new URLSearchParams() };
+    }
+  };
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
-      if (req.method === "GET" && req.url === "/health") {
+      const { path, query } = pathOf(req.url);
+      if (req.method === "GET" && path === "/health") {
         json(res, 200, { ok: true, service: "phoenix-signer", ...(await svc.health()) });
         return;
       }
-      if (req.method === "GET" && req.url === "/status") {
+      if (req.method === "GET" && path === "/status") {
         if (!authorized(req, apiToken)) {
           json(res, 401, { ok: false, error: "unauthorized" });
           return;
         }
-        json(res, 200, await svc.status());
+        try {
+          json(res, 200, await svc.status(query.get("wallet") ?? undefined));
+        } catch (e) {
+          json(res, 400, { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
+        }
         return;
       }
-      if (req.method === "POST" && req.url === "/intent") {
+      if (req.method === "POST" && path === "/intent") {
         if (!authorized(req, apiToken)) {
           json(res, 401, { ok: false, error: "unauthorized" });
           return;

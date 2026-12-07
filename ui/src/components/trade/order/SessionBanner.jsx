@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { SESSION_PUBKEY, SESSION_PERMISSION_BITS } from "@/lib/phoenix";
+import { useMountedWallet } from "@/lib/useMountedWallet";
 import { useSignerStatus } from "@/lib/useSignerService";
 
 const PERM_KEY = "stratium.session";
@@ -24,10 +25,12 @@ export function useSessionKey(version) {
 }
 
 // Live service state via the same-origin server proxy (the bearer token
-// stays on the server). Rendered under both banner states so the operator
-// sees at a glance whether the loop runner is reachable and funded.
+// stays on the server). Scoped to the connected wallet when one is present
+// so each user sees their own delegation, not the operator default.
 function ServiceState() {
-  const { status, error } = useSignerStatus();
+  const { publicKey } = useMountedWallet();
+  const wallet = publicKey?.toBase58?.() ?? null;
+  const { status, error } = useSignerStatus({ wallet });
   if (error) return <p className="text-[#ff6b6b]">Signer service unreachable: {String(error).slice(0, 120)}</p>;
   if (!status) return <p className="text-white/30">Checking signer service…</p>;
   if (!status.configured) {

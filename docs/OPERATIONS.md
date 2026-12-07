@@ -4,6 +4,29 @@ Three wirings take the system from fork-verified to production-running.
 Nothing here is fork-specific; validate every change on the fork first
 (`verify_all.sh` needs the fork up and the venv on `PATH`).
 
+## 0. Open delegation (multi-user)
+
+The service is multi-tenant on one shared operator session key: any wallet
+that delegates to it gets served. No allowlist, no per-user onboarding —
+each intent names its `wallet`, and the service verifies that wallet's
+on-chain delegation (permission bits, expiry, action budget) before building
+anything. A spoofed wallet fails closed with "delegation not usable".
+
+Consequences, stated plainly:
+
+- **Gas is pooled, not tracked.** One session float pays for every user's
+  intents; as long as it is funded the service executes. Per-user spend
+  accounting comes with per-user session keys (phase 2), not before.
+- **Blast radius is shared.** A leaked session key can trade on every
+  delegated account (trade-only — never withdraw). The mitigation path,
+  when volume justifies it, is per-user derived session keys; the protocol
+  (`intent.wallet` + per-wallet permission checks) already supports that
+  migration without changing the UI contract.
+- **Watchdog in open mode**: point it at a wallet (`--wallet <pubkey>` or
+  `WATCH_WALLET`) or it watches the service default. `/status` without a
+  wallet and without `TRADER_WALLET` set returns 400.
+
+
 ## 1. Signer host
 
 Build and run the TS service from `backend/`:
@@ -22,7 +45,7 @@ npm test          # 68/68 before any deploy
 | `HELIUS_RPC_URL` / `RPC_URL` | Helius **mainnet** endpoint with key (key lives only here). `RPC_URL` stays **unset** in prod; a local value additionally needs `SIGNER_ALLOW_FORK=1` or the service refuses to boot |
 | `SESSION_API_TOKEN` | strong random bearer token (also in cron env + UI secret below) |
 | `SESSION_PRIVATE_KEY` | session signing key (JSON array or base64, 64 bytes) |
-| `TRADER_WALLET` | user wallet pubkey under management |
+| `TRADER_WALLET` | default trader wallet (single-user mode). **Optional:** unset for open mode, where each intent carries its own `wallet` and `/status` takes `?wallet=` (the UI passes the connected wallet automatically). Delegation is verified on-chain per wallet, so open mode needs no allowlist |
 
 Run under systemd: copy `tools/signer.service.example` to
 `/etc/systemd/system/phoenix-signer.service`, `daemon-reload`,

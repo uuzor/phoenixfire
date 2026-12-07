@@ -196,7 +196,7 @@ export function checkServiceLog(status: StatusLike, alerts: string[]): void {
 export async function buildReport(
   baseUrl: string,
   token: string,
-  opts: { minBalance: number; minActions: number; horizonHours: number; expectNetwork: string; timeoutMs: number },
+  opts: { minBalance: number; minActions: number; horizonHours: number; expectNetwork: string; timeoutMs: number; wallet?: string },
 ): Promise<WatchReport> {
   const alerts: string[] = [];
   const info: string[] = [];
@@ -206,7 +206,8 @@ export async function buildReport(
     return { ok: false, alerts, info };
   }
   checkHealth(h.body, opts.minBalance, opts.expectNetwork, alerts, info);
-  const s = await getJson(`${baseUrl}/status`, token, opts.timeoutMs);
+  const statusUrl = opts.wallet ? `${baseUrl}/status?wallet=${encodeURIComponent(opts.wallet)}` : `${baseUrl}/status`;
+  const s = await getJson(statusUrl, token, opts.timeoutMs);
   if (s.code === 401) {
     alerts.push("/status unauthorized: token mismatch (rotate SIGNER_API_TOKEN?)");
     return { ok: false, alerts, info };
@@ -247,6 +248,8 @@ Usage: node dist/src/ops/watchdog.js [options]
   --min-actions <n>       delegation budget floor (default 25)
   --expiry-horizon-hours <n>  alert when delegation expires within this (default 48)
   --expect-network <name> mainnet-beta|fork — fail closed on mismatch
+  --wallet <pubkey>     scope /status to one trader wallet (open mode has no
+                        service default; omit to use TRADER_WALLET)
   --timeout <s>           per-request timeout (default 15)
   --webhook <url>         POST the JSON report (or env WATCHDOG_WEBHOOK_URL)
   --json                  print the report as JSON
@@ -265,12 +268,14 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const baseUrl = strOpt(m, "url", { env: ["SIGNER_API_URL"], dflt: "http://127.0.0.1:8787" }).replace(/\/+$/, "");
+  const wallet = strOpt(m, "wallet", { env: ["WATCH_WALLET"] });
   const report = await buildReport(baseUrl, token, {
     minBalance: numOpt(m, "min-balance", 5_000_000),
     minActions: numOpt(m, "min-actions", 25),
     horizonHours: numOpt(m, "expiry-horizon-hours", 48),
     expectNetwork: strOpt(m, "expect-network", {}),
     timeoutMs: numOpt(m, "timeout", 15) * 1000,
+    ...(wallet ? { wallet } : {}),
   });
   if (hasFlag(m, "json")) {
     console.log(JSON.stringify(report, null, 1));

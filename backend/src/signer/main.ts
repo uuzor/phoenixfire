@@ -13,10 +13,14 @@ async function main(): Promise<void> {
     if (h.sessionLamports !== null && BigInt(h.sessionLamports) < 5_000_000n) {
       console.warn("[signer] WARNING: session fee float below 0.005 SOL; top it up (plain transfer to the session address)");
     }
-    const st = await svc.status();
-    console.log(
-      `[signer] positions: ${JSON.stringify(st.positions)} permission: ${JSON.stringify(st.permission)}`,
-    );
+    if (cfg.defaultWallet) {
+      const st = await svc.status();
+      console.log(
+        `[signer] positions: ${JSON.stringify(st.positions)} permission: ${JSON.stringify(st.permission)}`,
+      );
+    } else {
+      console.log("[signer] open mode: no default wallet; intents and /status must name their wallet");
+    }
   } catch (e) {
     console.warn(`[signer] boot check failed: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
   }

@@ -6,7 +6,13 @@ export interface SignerConfig {
   forkMode: boolean;
   apiToken: string;
   sessionSecret: Uint8Array;
-  traderWallet: string;
+  /**
+   * Default trader wallet for intents/status that omit one (single-user /
+   * operator mode). Null = open mode: every intent and status read must
+   * name its wallet, and delegation is verified on-chain per wallet.
+   * The session key never changes; only this default is optional.
+   */
+  defaultWallet: string | null;
   defaultSymbol: string;
   defaultSide: "long" | "short";
   port: number;
@@ -56,7 +62,7 @@ export function loadConfig(): SignerConfig {
     forkMode,
     apiToken: required("SESSION_API_TOKEN"),
     sessionSecret: decodeSecret(required("SESSION_PRIVATE_KEY")),
-    traderWallet: required("TRADER_WALLET"),
+    defaultWallet: process.env.TRADER_WALLET ?? null,
     defaultSymbol: (process.env.SIGNER_SYMBOL ?? "SOL").toUpperCase(),
     defaultSide: side,
     port: Number(process.env.SIGNER_PORT ?? 8787),
