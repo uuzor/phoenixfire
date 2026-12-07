@@ -11,6 +11,7 @@ import MarginModeControl from "@/components/trade/order/MarginModeControl";
 import OrderSideSwitch from "@/components/trade/order/OrderSideSwitch";
 import OrderSummary from "@/components/trade/order/OrderSummary";
 import OrderTypeSelect from "@/components/trade/order/OrderTypeSelect";
+import OrderPreviewModal from "@/components/trade/order/OrderPreviewModal";
 import SizeField from "@/components/trade/order/SizeField";
 import TpSlFields from "@/components/trade/order/TpSlFields";
 import TriggerFields from "@/components/trade/order/TriggerFields";
@@ -27,6 +28,7 @@ import {
   buildLimitOrder,
   buildConditionalOrder,
   buildSessionAuthorization,
+  feeInfo,
   marketParams,
   sendWithWallet,
 } from "@/lib/phoenix";
@@ -66,12 +68,15 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const [marketOpen, setMarketOpen] = useState(false);
   const [phase, setPhase] = useState("idle");
   const [status, setStatus] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [sessionVersion, setSessionVersion] = useState(0);
 
   useEffect(() => {
     setLimitDraft(null);
     setTp("");
     setSl("");
+    setTrigger("");
+    setPreview(null);
     setTrigger("");
     setTrailActivation("");
     setIceLimit("");
@@ -231,6 +236,33 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     }
   }
 
+  function previewRows() {
+    const dp = market.dp ?? 2;
+    const rows = [
+      { label: "Market", value: market.symbol },
+      { label: "Side", value: `${isLong ? "Long" : "Short"}${reduceOnly ? " · reduce-only" : ""}`, accent: isLong ? "text-[#00c087]" : "text-[#ff4d4d]" },
+      { label: "Type", value: `${meta.label}${postOnly && type === "limit" ? " · post-only" : ""}` },
+    ];
+    if (type === "limit") rows.push({ label: "Limit price", value: fmtNum(Number(limitPrice) || market.markPrice, dp) });
+    if (type === "stop" || type === "take-profit") rows.push({ label: "Trigger", value: fmtNum(Number(trigger), dp) });
+    if (type === "trailing") {
+      rows.push({ label: "Trail", value: `${trailMode === "stop" ? "Stop" : "Take-profit"} · ${trailDistBps} bps` });
+      rows.push({ label: "Activation", value: trailMode === "take-profit" && trailActivation !== "" ? fmtNum(Number(trailActivation), dp) : "immediate" });
+    }
+    if (type === "limit" && tpSl && (tp || sl)) {
+      rows.push({ label: "Bracket", value: [tp ? `TP ${fmtNum(Number(tp), dp)}` : null, sl ? `SL ${fmtNum(Number(sl), dp)}` : null].filter(Boolean).join(" · ") });
+    }
+    rows.push(
+      { label: "Size", value: `${fmtNum(notional)} USDC` },
+      { label: "Leverage", value: `${activeLeverage}x ${marginMode}` },
+      { label: "Margin", value: `${fmtNum(margin)} USDC` },
+      { label: "Est. venue fee", value: `${fmtNum(venueFee)} USDC` },
+      { label: "Builder fee", value: `${fmtNum(builderFee)} USDC · ${feeInfo(feeKind).label}` },
+      { label: "Route", value: wrapped ? "Flight-wrapped" : "Native" },
+    );
+    return rows;
+  }
+
   async function submit() {
     const problem = validate();
     if (problem) {
@@ -255,19 +287,34 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     setStatus({ ok: true, message: "Building instructions…" });
     try {
       const { ixs, detail } = await buildIxs();
-      setPhase("signing");
-      setStatus({ ok: true, message: "Sign in Solflare…" });
-      const sig = await sendWithWallet({ wallet, ixs, connection });
+      setPreview({ ixs, detail, side, strategy: meta.label, rows: previewRows() });
+      setPhase("preview");
+      setStatus({ ok: true, message: "Review the order, then confirm." });
+      return { ok: true, preview: true };
+    } catch (e) {
+      const message = /rejected|denied|cancelled/i.test(e?.message ?? "") ? "Signature rejected in wallet." : (e?.message ?? String(e));
+      toast.error("Order failed", { description: message.slice(0, 200) });
+      return fail(message.slice(0, 300));
+    }
+  }
+
+  async function confirmPreview() {
+    if (!preview) return fail("Nothing to confirm.");
+    setPhase("signing");
+    setStatus({ ok: true, message: "Sign in Solflare…" });
+    try {
+      const sig = await sendWithWallet({ wallet, ixs: preview.ixs, connection });
+      setPreview(null);
       setPhase("idle");
       setStatus({ ok: true, message: "Confirmed on mainnet.", sig });
       onPlace({
         symbol: market.symbol, side, type, size: notional, price,
         leverage: activeLeverage, marginMode, reduceOnly,
         status: "Confirmed", strategy: meta.label, feeKind, wrapped,
-        detail, sig, ts: Date.now(),
+        detail: preview.detail, sig, ts: Date.now(),
       });
       toast.success(`${market.symbol} · ${side} ${fmtNum(notional)} USDC`, {
-        description: `${detail} · ${shortSig(sig)}`,
+        description: `${preview.detail} · ${shortSig(sig)}`,
       });
       return { ok: true, sig };
     } catch (e) {
@@ -277,7 +324,13 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     }
   }
 
-  const busy = phase === "building" || phase === "signing";
+  function cancelPreview() {
+    setPreview(null);
+    setPhase("idle");
+    setStatus(null);
+  }
+
+  const busy = phase === "building" || phase === "signing" || preview !== null;
   const needSession = meta.needsSession;
   const hasSession = !!session;
   const submitLabel = !connected
@@ -404,7 +457,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       <button type="button" onClick={submit} disabled={busy || !notional}
         className={`mt-3 w-full rounded-lg py-3 text-[13px] font-semibold text-black transition-all active:scale-[0.995] disabled:opacity-40 ${
           isLong ? "bg-[#00c087] hover:bg-[#00d394]" : "bg-[#ff4d4d] hover:bg-[#ff6262]"}`}>
-        {busy ? (phase === "building" ? "Building…" : "Check Solflare…") : submitLabel}
+        {busy ? (phase === "building" ? "Building…" : phase === "preview" ? "Reviewing…" : "Check Solflare…") : submitLabel}
       </button>
 
       {status && (
@@ -424,6 +477,15 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       <OrderSummary notional={notional} margin={margin} venueFee={venueFee}
         venueFeeLabel={postOnly || type === "iceberg" ? "Est. venue fee (maker)" : "Est. venue fee (taker)"}
         builderFee={builderFee} feeKind={feeKind} routeLabel={wrapped ? "Flight-wrapped" : "Native"} />
+
+      {preview && (
+        <OrderPreviewModal
+          preview={preview}
+          signing={phase === "signing"}
+          onConfirm={confirmPreview}
+          onCancel={cancelPreview}
+        />
+      )}
 
       <MarketSelector open={marketOpen} onOpenChange={setMarketOpen} />
     </section>
