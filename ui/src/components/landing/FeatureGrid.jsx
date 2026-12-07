@@ -2,6 +2,11 @@ import { Activity, Eye, KeyRound, Layers, Search, Wallet } from "lucide-react";
 
 const FEATURES = [
   {
+    Icon: KeyRound,
+    title: "Automation without custody",
+    body: "Delegate a scoped session key — stop-loss and position authority only, with expiry and an action budget — plus a SOL fee float, and your trailing, iceberg and chase strategies run while your browser is closed.",
+  },
+  {
     Icon: Layers,
     title: "115+ live perps",
     body: "The full venue list — crypto, equities, FX and metals — pulled from Phoenix at runtime, each with live marks, funding and leverage tiers.",
@@ -10,11 +15,6 @@ const FEATURES = [
     Icon: Wallet,
     title: "Real deposits",
     body: "Fund your trader account with 7 whitelisted collaterals — SOL, USDC, cbBTC, wETH and more — in one owner-signed transaction.",
-  },
-  {
-    Icon: KeyRound,
-    title: "Session automation",
-    body: "Delegate a scoped session key with a SOL fee float so trailing, iceberg and chase strategies run while your browser is closed.",
   },
   {
     Icon: Search,

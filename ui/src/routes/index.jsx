@@ -9,11 +9,11 @@ import LandingNav from "@/components/landing/LandingNav";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Stratium — Trade every Phoenix perp" },
+      { title: "Stratium — Automated perps on Phoenix" },
       {
         name: "description",
         content:
-          "Stratium is a live Solana mainnet terminal for Phoenix perpetuals: 115+ crypto, equity, FX and metals markets, real deposits and session-key automation.",
+          "Stratium is a non-custodial terminal for Phoenix perpetuals: session-key automation across 115+ crypto, equity, FX and metals markets, real deposits and pre-sign review on every order.",
       },
     ],
   }),
@@ -33,11 +33,11 @@ function LandingPage() {
           <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-white/[0.08] bg-[#0c0c0c] p-6 md:flex-row md:items-center md:p-10">
             <div>
               <h2 className="text-[clamp(1.6rem,3.4vw,2.2rem)] font-semibold leading-tight tracking-tight">
-                Take your first position.
+                Put your first strategy to work.
               </h2>
               <p className="mt-2 max-w-[46ch] text-[13.5px] leading-relaxed text-white/45">
-                Connect a wallet, fund your trader account, and place a live order in minutes.
-                Start small — minimums are about a dollar on most markets.
+                Connect a wallet, fund your trader account, and authorize a scoped
+                session key — or place a manual order in seconds. Start small.
               </p>
             </div>
 

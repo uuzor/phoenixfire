@@ -11,8 +11,8 @@ const STEPS = [
   },
   {
     n: "03",
-    title: "Place your trade",
-    body: "Pick a market, size and leverage. The ticket checks minimums and balances, then shows a full review before you sign.",
+    title: "Automate or place",
+    body: "Authorize a scoped session key and let trailing, iceberg or chase strategies work around the clock — or place a manual order with a full pre-sign review.",
   },
 ];
 
