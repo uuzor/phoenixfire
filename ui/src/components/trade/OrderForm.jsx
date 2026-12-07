@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { useMountedWallet } from "@/lib/useMountedWallet";
 import { toast } from "sonner";
@@ -429,6 +430,20 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       </div>
 
       <OrderSideSwitch value={side} onChange={setSide} />
+
+      {connected && !portfolio.loading && !portfolio.exists && (
+        <div className="mt-2 rounded-lg border border-[#f0b90b]/30 bg-[#f0b90b]/[0.07] px-3 py-2.5">
+          <p className="text-[11.5px] font-medium text-[#f0b90b]">No trader collateral yet</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-white/55">
+            Orders need margin inside your Phoenix trader account — your wallet balance alone can't back a trade.
+            Fund it in{" "}
+            <Link to="/portfolio" className="font-medium text-[#4a9eff] hover:underline">
+              Portfolio
+            </Link>{" "}
+            (takes one deposit), then come back to trade.
+          </p>
+        </div>
+      )}
 
       <div className="mt-2">
         <OrderTypeSelect value={type} onChange={setType} />
