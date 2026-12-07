@@ -307,7 +307,9 @@ export async function buildSessionAuthorization({ authority, sessionKey, expires
     const tix = SystemProgram.transfer({
       fromPubkey: new PublicKey(authority),
       toPubkey: new PublicKey(sessionKey),
-      lamports: floatLamports,
+      // web3.js v2+ types lamports as bigint; BigInt() accepts both number
+      // and bigint inputs so this is safe either way.
+      lamports: BigInt(floatLamports),
     });
     ixs.push({
       programAddress: tix.programId.toBase58(),

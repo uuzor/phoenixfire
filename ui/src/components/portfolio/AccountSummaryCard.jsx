@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { fmtNum } from "@/data/demo";
-import { LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import { lamportsToSol } from "@/lib/usePortfolio";
 import DepositModal from "@/components/shared/DepositModal";
 
 // Real account money: trader collateral (position-backed) + wallet SOL
@@ -25,8 +25,8 @@ export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buying
     );
   } else {
     const d = portfolio?.data ?? {};
-    const collateralSol = (d.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
-    const walletSol = (d.walletLamports ?? 0) / LAMPORTS_PER_SOL;
+    const collateralSol = lamportsToSol(d.collateralLamports);
+    const walletSol = lamportsToSol(d.walletLamports);
     const rows = [
       ["Trader collateral", `${fmtNum(collateralSol, 4)} SOL`, `$${fmtNum(collateralSol * solMark)}`],
       ["Wallet SOL", `${fmtNum(walletSol, 4)} SOL`, `$${fmtNum(walletSol * solMark)}`],

@@ -11,6 +11,13 @@ import {
 import { getFlightClient } from "@/lib/phoenix";
 
 export const LAMPORTS_PER_SOL = 1_000_000_000;
+
+// web3.js v2+ returns lamport balances as bigint; every consumer divides by
+// this constant, which throws ("Cannot mix BigInt and other types") on
+// bigint / number. Normalize at the boundary so the UI only sees numbers.
+export function lamportsToSol(v) {
+  return Number(v ?? 0) / LAMPORTS_PER_SOL;
+}
 import { MARKETS } from "@/lib/markets";
 
 const asNum = (v) => {
@@ -41,10 +48,13 @@ async function fetchPortfolio(publicKey, connection) {
     traderPdaIndex: 0,
     subaccountIndex: 0,
   });
-  const [traderInfo, walletLamports] = await Promise.all([
+  const [traderInfo, walletLamportsRaw] = await Promise.all([
     connection.getAccountInfo(new PublicKey(traderAccount)),
     connection.getBalance(publicKey),
   ]);
+  // getBalance is bigint under web3.js v2+ — normalize to Number here so no
+  // downstream arithmetic ever mixes bigint with number.
+  const walletLamports = asNum(walletLamportsRaw);
   if (!traderInfo) {
     return { exists: false, walletLamports, positions: {}, legs: [], collateralLamports: 0 };
   }

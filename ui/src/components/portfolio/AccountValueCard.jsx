@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { fmtNum } from "@/data/demo";
-import { LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import { lamportsToSol } from "@/lib/usePortfolio";
 import ValueChart from "@/components/portfolio/ValueChart";
 
 const KEY = "stratium.equity.v1";
@@ -29,7 +29,7 @@ export default function AccountValueCard({ portfolio = {}, solMark = 0 }) {
   const [snaps, setSnaps] = useState([]);
 
   const hasAccount = portfolio?.connected === true && portfolio?.exists === true;
-  const equityUsd = hasAccount ? ((portfolio?.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL) * solMark : 0;
+  const equityUsd = hasAccount ? lamportsToSol(portfolio?.data?.collateralLamports) * solMark : 0;
 
   useEffect(() => {
     setSnaps(loadSnapshots());

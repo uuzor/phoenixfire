@@ -1,9 +1,26 @@
 import { useEffect, useRef } from "react";
+import { fmtNum } from "@/data/demo";
 
 // Pre-sign confirmation card. Rendered as a fixed overlay when the order is
 // built but not yet signed; Confirm continues to the wallet signature,
 // Back discards the built instructions without touching the wallet.
-export default function OrderPreviewModal({ preview, signing, onConfirm, onCancel }) {
+//
+// The margin-source picker lives here: "existing" places the order against
+// collateral already in the trader account, while SOL/USDC bundles a deposit
+// of exactly the required margin atomically before the order in the same
+// signature. Only SOL and USDC are offered — they have exact prices (SOL
+// mark, 1:1); other whitelisted tokens are deposited via the Deposit modal.
+export default function OrderPreviewModal({
+  preview,
+  signing,
+  onConfirm,
+  onCancel,
+  marginToken = "existing",
+  onMarginTokenChange = null,
+  fundingOptions = [],
+  fundingProblem = null,
+  marginUsd = 0,
+}) {
   const backRef = useRef(null);
 
   // Escape backs out. Focus lands on Back (not Confirm) so a stray Enter
@@ -19,6 +36,8 @@ export default function OrderPreviewModal({ preview, signing, onConfirm, onCance
 
   if (!preview) return null;
   const long = preview.side === "long";
+  const showFunding = typeof onMarginTokenChange === "function";
+  const confirmBlocked = signing || fundingProblem != null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center" role="dialog" aria-modal="true" aria-label="Confirm order">
@@ -37,7 +56,7 @@ export default function OrderPreviewModal({ preview, signing, onConfirm, onCance
           </span>
         </div>
 
-        <dl className="max-h-[50vh] space-y-px overflow-y-auto px-4 py-2">
+        <dl className="max-h-[40vh] space-y-px overflow-y-auto px-4 py-2">
           {preview.rows.map((row) => (
             <div key={row.label} className="flex items-baseline justify-between gap-3 border-b border-white/[0.04] py-2 last:border-0">
               <dt className="shrink-0 text-[11px] text-white/40">{row.label}</dt>
@@ -45,6 +64,66 @@ export default function OrderPreviewModal({ preview, signing, onConfirm, onCance
             </div>
           ))}
         </dl>
+
+        {showFunding && (
+          <div className="border-t border-white/[0.07] px-4 py-3">
+            <p className="text-[11px] font-medium text-white/60">Pay margin with</p>
+            <div className="mt-2 space-y-1.5" role="radiogroup" aria-label="Margin source">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={marginToken === "existing"}
+                onClick={() => onMarginTokenChange("existing")}
+                disabled={signing}
+                className={`flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-2 text-left transition-colors disabled:opacity-40 ${
+                  marginToken === "existing" ? "border-white/25 bg-white/[0.06]" : "border-transparent hover:bg-white/[0.03]"
+                }`}
+              >
+                <span>
+                  <span className="block text-[12px] font-medium text-white/90">Existing collateral</span>
+                  <span className="block text-[10.5px] text-white/35">No new deposit — use what is already in the trader account.</span>
+                </span>
+                <span className={`h-2 w-2 shrink-0 rounded-full ${marginToken === "existing" ? "bg-white" : "bg-white/20"}`} />
+              </button>
+              {fundingOptions.map((o) => (
+                <button
+                  key={o.symbol}
+                  type="button"
+                  role="radio"
+                  aria-checked={marginToken === o.symbol}
+                  onClick={() => onMarginTokenChange(o.symbol)}
+                  disabled={signing}
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-2 text-left transition-colors disabled:opacity-40 ${
+                    marginToken === o.symbol ? "border-white/25 bg-white/[0.06]" : "border-transparent hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-medium text-white/90">
+                      {o.symbol} <span className="font-normal text-white/35">· deposit with order</span>
+                    </span>
+                    <span className="tnum block text-[10.5px] text-white/35">
+                      {o.need == null ? (
+                        "Price unavailable"
+                      ) : (
+                        <>
+                          Needs {fmtNum(o.need, o.symbol === "USDC" ? 2 : 4)} {o.symbol} for {fmtNum(marginUsd)} USDC margin
+                          {o.have == null ? " · checking wallet…" : ` · ${fmtNum(o.have, 4)} in wallet`}
+                        </>
+                      )}
+                    </span>
+                  </span>
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${marginToken === o.symbol ? "bg-white" : "bg-white/20"}`} />
+                </button>
+              ))}
+            </div>
+            {marginToken !== "existing" && (
+              <p className="mt-2 text-[10.5px] leading-relaxed text-white/35">
+                Deposits atomically with the order — one signature, margin lands then the order places.
+              </p>
+            )}
+            {fundingProblem && <p className="mt-1.5 text-[11px] text-[#ff6b6b]">{fundingProblem}</p>}
+          </div>
+        )}
 
         <p className="px-4 pb-1 text-[10.5px] leading-relaxed text-white/30">
           {preview.detail}
@@ -66,7 +145,8 @@ export default function OrderPreviewModal({ preview, signing, onConfirm, onCance
           <button
             type="button"
             onClick={onConfirm}
-            disabled={signing}
+            disabled={confirmBlocked}
+            title={fundingProblem ?? undefined}
             className={`flex-1 rounded-lg py-2.5 text-[12.5px] font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50 ${
               long ? "bg-[#00c087]" : "bg-[#ff4d4d]"
             }`}

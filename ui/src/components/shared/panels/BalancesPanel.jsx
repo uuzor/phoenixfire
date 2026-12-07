@@ -1,5 +1,5 @@
 import { fmtNum } from "@/data/demo";
-import { LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import { lamportsToSol } from "@/lib/usePortfolio";
 
 // Real balances: wallet SOL (fee-paying) + trader collateral (position-backed).
 // Buying power is an estimate: collateral value x market max leverage.
@@ -19,8 +19,8 @@ export default function BalancesPanel({ portfolio, buyingPowerUsd, solMark }) {
     );
   }
   const d = portfolio.data ?? {};
-  const walletSol = (d.walletLamports ?? 0) / LAMPORTS_PER_SOL;
-  const collateralSol = (d.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
+  const walletSol = lamportsToSol(d.walletLamports);
+  const collateralSol = lamportsToSol(d.collateralLamports);
   const rows = [
     ["Wallet SOL", walletSol, walletSol, walletSol * solMark],
     ["Trader collateral", collateralSol, collateralSol, collateralSol * solMark],

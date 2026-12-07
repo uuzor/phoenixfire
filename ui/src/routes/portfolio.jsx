@@ -5,7 +5,7 @@ import AccountValueCard from "@/components/portfolio/AccountValueCard";
 import PositionsAndFeesCards from "@/components/portfolio/PositionsAndFeesCards";
 import BottomPanel from "@/components/shared/BottomPanel";
 import { useMarket } from "@/components/market/MarketContext";
-import { usePortfolio, LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import { usePortfolio, lamportsToSol } from "@/lib/usePortfolio";
 import { MARKETS } from "@/lib/markets";
 
 export const Route = createFileRoute("/portfolio")({
@@ -37,7 +37,7 @@ function PortfolioContent() {
   const portfolio = usePortfolio();
   const solEntry = MARKETS.find((m) => m.base === "SOL");
   const solMark = marks?.SOL?.price ?? solEntry?.fallbackPrice ?? 0;
-  const collateralSol = (portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
+  const collateralSol = lamportsToSol(portfolio.data?.collateralLamports);
   const buyingPowerUsd = collateralSol * solMark * (solEntry?.maxLeverage ?? 20);
 
   return (

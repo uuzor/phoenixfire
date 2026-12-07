@@ -10,7 +10,7 @@ import OrderForm from "@/components/trade/OrderForm";
 import TradeViewToggle from "@/components/trade/TradeViewToggle";
 import TradePageSkeleton, { TRADE_GRID_CLASSES } from "@/components/trade/TradeSkeleton";
 import { useMarket } from "@/components/market/MarketContext";
-import { usePortfolio, LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import { usePortfolio, lamportsToSol } from "@/lib/usePortfolio";
 import { fmtNum } from "@/data/demo";
 
 export const Route = createFileRoute("/trade")({
@@ -53,7 +53,7 @@ function TradeContent({ orders, setOrders, mobileView }) {
   const ready = expired || liveIn.chart || liveIn.book;
 
   const solMark = marks?.SOL?.price ?? markets.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
-  const collateralSol = (portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
+  const collateralSol = lamportsToSol(portfolio.data?.collateralLamports);
   const buyingPowerUsd = useMemo(
     () => collateralSol * solMark * market.maxLeverage,
     [collateralSol, solMark, market.maxLeverage],

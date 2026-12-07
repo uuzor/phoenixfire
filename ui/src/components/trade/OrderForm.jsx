@@ -28,6 +28,7 @@ import {
   SESSION_PUBKEY,
   FLOAT_USD_DEFAULT,
   FLOAT_USD_MIN,
+  buildDeposit,
   buildMarketOrder,
   buildLimitOrder,
   buildConditionalOrder,
@@ -37,6 +38,7 @@ import {
   sendWithWallet,
   usdToLamports,
 } from "@/lib/phoenix";
+import { COLLATERAL, baseUnitsToUi, useCollateralBalances } from "@/lib/collateral";
 
 const DEFAULT_SLIPPAGE_BPS = 50;
 
@@ -75,6 +77,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const [status, setStatus] = useState(null);
   const [preview, setPreview] = useState(null);
   const [sessionVersion, setSessionVersion] = useState(0);
+  // Margin source chosen in the confirmation card: "existing" uses whatever
+  // collateral is already in the trader account; SOL/USDC bundles a deposit
+  // of the required margin atomically with the order (one signature).
+  const [marginToken, setMarginToken] = useState("existing");
 
   useEffect(() => {
     setLimitDraft(null);
@@ -94,6 +100,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const isLong = side === "long";
   const activeLeverage = Math.min(leverage, market.maxLeverage);
   const notional = Number(type === "iceberg" ? iceTotal : size) || 0;
+  const solMark = marks?.SOL?.price ?? MARKETS.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
   const limitPrice = limitDraft ?? String(market.markPrice);
   const price = type === "limit" ? Number(limitPrice) || market.markPrice : market.markPrice;
   const margin = notional / activeLeverage;
@@ -220,7 +227,6 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     if (!connected) return fail("Connect a wallet first.");
     if (!SESSION_PUBKEY) return fail("Session service not configured.");
     // Fee float: USD-denominated at delegation time so it survives SOL moves.
-    const solMark = marks?.SOL?.price ?? MARKETS.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
     const floatLamports = Math.max(
       usdToLamports(FLOAT_USD_MIN, solMark),
       usdToLamports(FLOAT_USD_DEFAULT, solMark),
@@ -229,7 +235,8 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     setStatus({ ok: true, message: "Authorizing session in wallet…" });
     try {
       const balance = await connection.getBalance(wallet.publicKey).catch(() => null);
-      if (balance !== null && balance < floatLamports + 10_000) {
+      // getBalance is bigint under web3.js v2+ — compare as Number.
+      if (balance !== null && Number(balance) < floatLamports + 10_000) {
         return fail(`Insufficient SOL: need ~$${FLOAT_USD_DEFAULT.toFixed(2)} for the fee float plus tx fee.`);
       }
       const ixs = await buildSessionAuthorization({
@@ -279,6 +286,44 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     return rows;
   }
 
+  // Margin funding for the confirmation card. "existing" places the order
+  // against collateral already in the trader account; SOL/USDC bundles a
+  // deposit of exactly the required margin atomically before the order in
+  // one signature. Only SOL (via SOL mark) and USDC (1:1) have exact prices
+  // here — other whitelisted tokens are deposited via the Deposit modal.
+  const { balances: walletBalances, loading: balancesLoading } = useCollateralBalances(connected);
+  const fundingOptions = useMemo(() => {
+    const balOf = (sym) => {
+      const entry = walletBalances?.[sym];
+      if (!entry) return null;
+      return baseUnitsToUi(entry.raw ?? 0n, entry.decimals ?? 9);
+    };
+    const needFor = (sym) => {
+      if (sym === "SOL") return solMark > 0 ? margin / solMark : null;
+      if (sym === "USDC") return margin;
+      return null;
+    };
+    return ["SOL", "USDC"].map((sym) => {
+      const metaC = COLLATERAL.find((c) => c.symbol === sym);
+      const need = needFor(sym);
+      const have = balOf(sym);
+      const needBase = need == null ? null : BigInt(Math.max(0, Math.floor(need * 10 ** (metaC?.decimals ?? 9))));
+      const haveBase = walletBalances?.[sym] ? BigInt(walletBalances[sym].raw ?? 0n) : null;
+      // SOL deposits leave a dust buffer for the tx fee itself.
+      const short = needBase == null || haveBase == null ? null : sym === "SOL" ? needBase + 20_000n > haveBase : needBase > haveBase;
+      return { symbol: sym, decimals: metaC?.decimals ?? 9, mint: metaC?.mint ?? null, need, have, ok: short === false, short, loading: balancesLoading && have == null };
+    });
+  }, [walletBalances, balancesLoading, margin, solMark]);
+
+  const fundingChoice = marginToken === "existing" ? null : fundingOptions.find((o) => o.symbol === marginToken) ?? null;
+  const fundingProblem = (() => {
+    if (!fundingChoice) return null;
+    if (fundingChoice.have == null) return null; // balances still loading; rechecked at confirm
+    if (fundingChoice.need == null || !(fundingChoice.need > 0)) return null;
+    if (fundingChoice.short) return `Insufficient ${fundingChoice.symbol} in wallet for the ${fmtNum(margin)} USDC margin.`;
+    return null;
+  })();
+
   async function submit() {
     const problem = validate();
     if (problem) {
@@ -303,6 +348,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     setStatus({ ok: true, message: "Building instructions…" });
     try {
       const { ixs, detail } = await buildIxs();
+      setMarginToken("existing");
       setPreview({ ixs, detail, side, strategy: meta.label, rows: previewRows() });
       setPhase("preview");
       setStatus({ ok: true, message: "Review the order, then confirm." });
@@ -316,10 +362,32 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
 
   async function confirmPreview() {
     if (!preview) return fail("Nothing to confirm.");
+    if (fundingProblem) {
+      toast.error("Insufficient balance", { description: fundingProblem });
+      return fail(fundingProblem);
+    }
     setPhase("signing");
     setStatus({ ok: true, message: "Sign in your wallet…" });
     try {
-      const sig = await sendWithWallet({ wallet, ixs: preview.ixs, connection });
+      let ixs = preview.ixs;
+      let detail = preview.detail;
+      // Bundle the margin deposit atomically before the order when the user
+      // picked a funding token in the confirmation card.
+      if (fundingChoice && fundingChoice.need > 0) {
+        const amountBaseUnits = BigInt(Math.max(1, Math.floor(fundingChoice.need * 10 ** fundingChoice.decimals)));
+        const haveBase = walletBalances?.[fundingChoice.symbol] ? BigInt(walletBalances[fundingChoice.symbol].raw ?? 0n) : null;
+        const needBase = fundingChoice.symbol === "SOL" ? amountBaseUnits + 20_000n : amountBaseUnits;
+        if (haveBase != null && needBase > haveBase) throw new Error(`Insufficient ${fundingChoice.symbol} in wallet for the margin deposit.`);
+        const depositIxs = await buildDeposit({
+          authority: wallet.publicKey.toBase58(),
+          symbol: fundingChoice.symbol,
+          mint: fundingChoice.mint,
+          amountBaseUnits,
+        });
+        ixs = [...depositIxs, ...preview.ixs];
+        detail = `Fund ${fmtNum(fundingChoice.need, fundingChoice.symbol === "USDC" ? 2 : 4)} ${fundingChoice.symbol} margin + ${preview.detail}`;
+      }
+      const sig = await sendWithWallet({ wallet, ixs, connection });
       setPreview(null);
       setPhase("idle");
       setStatus({ ok: true, message: "Confirmed on mainnet.", sig });
@@ -327,10 +395,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
         symbol: market.symbol, side, type, size: notional, price,
         leverage: activeLeverage, marginMode, reduceOnly,
         status: "Confirmed", strategy: meta.label, feeKind, wrapped,
-        detail: preview.detail, sig, ts: Date.now(),
+        detail, sig, ts: Date.now(),
       });
       toast.success(`${market.symbol} · ${side} ${fmtNum(notional)} USDC`, {
-        description: `${preview.detail} · ${shortSig(sig)}`,
+        description: `${detail} · ${shortSig(sig)}`,
       });
       return { ok: true, sig };
     } catch (e) {
@@ -503,6 +571,11 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
           signing={phase === "signing"}
           onConfirm={confirmPreview}
           onCancel={cancelPreview}
+          marginToken={marginToken}
+          onMarginTokenChange={setMarginToken}
+          fundingOptions={fundingOptions}
+          fundingProblem={fundingProblem}
+          marginUsd={margin}
         />
       )}
 

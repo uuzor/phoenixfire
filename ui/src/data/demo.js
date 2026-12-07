@@ -146,13 +146,16 @@ function mulberry32(a) {
 }
 
 export function fmtNum(value, dp = 2) {
-  if (!isFinite(value)) return (0).toFixed(dp);
-  const abs = Math.abs(value);
+  // Chain values can arrive as bigint (lamports, lots); Math.abs/toFixed
+  // throw on bigint, so normalize to Number first.
+  const n = typeof value === "bigint" ? Number(value) : value;
+  if (!isFinite(n)) return (0).toFixed(dp);
+  const abs = Math.abs(n);
   const parts = abs.toFixed(dp).split(".");
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const body = parts.join(".");
   const isZero = Number(abs.toFixed(dp)) === 0;
-  return value < 0 && !isZero ? `-${body}` : body;
+  return n < 0 && !isZero ? `-${body}` : body;
 }
 
 export function fmtSigned(value, dp = 2) {
