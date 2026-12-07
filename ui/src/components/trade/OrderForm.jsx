@@ -10,7 +10,7 @@ import LeveragePicker from "@/components/trade/order/LeveragePicker";
 import MarginModeControl from "@/components/trade/order/MarginModeControl";
 import OrderSideSwitch from "@/components/trade/order/OrderSideSwitch";
 import OrderSummary from "@/components/trade/order/OrderSummary";
-import OrderTypeTabs from "@/components/trade/order/OrderTypeTabs";
+import OrderTypeSelect from "@/components/trade/order/OrderTypeSelect";
 import SizeField from "@/components/trade/order/SizeField";
 import TpSlFields from "@/components/trade/order/TpSlFields";
 import TriggerFields from "@/components/trade/order/TriggerFields";
@@ -301,7 +301,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       <OrderSideSwitch value={side} onChange={setSide} />
 
       <div className="mt-2.5">
-        <OrderTypeTabs value={type} onChange={setType} />
+        <OrderTypeSelect value={type} onChange={setType} />
       </div>
 
       <div className="mt-2.5 flex items-center gap-1.5">

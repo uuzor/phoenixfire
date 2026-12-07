@@ -80,10 +80,13 @@ function BookSkeleton() {
 function CardSkeleton() {
   return (
     <section aria-hidden className="flex flex-col gap-2.5 overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-3">
-      <div className="flex gap-1.5">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className={`h-8 flex-1 rounded-lg ${SHIMMER}`} />
-        ))}
+      <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2">
+        <div className={`h-7 w-7 shrink-0 rounded-md ${SHIMMER}`} />
+        <div className="flex-1">
+          <div className={`h-4 w-2/5 rounded ${SHIMMER}`} />
+          <div className={`mt-1 h-3 w-4/5 rounded ${SHIMMER}`} />
+        </div>
+        <div className={`h-4 w-4 shrink-0 rounded ${SHIMMER}`} />
       </div>
       <div className={`h-4 w-2/3 rounded ${SHIMMER}`} />
       <div className={`h-12 rounded-lg ${SHIMMER}`} />
