@@ -71,7 +71,7 @@ export default function OrderPreviewModal({ preview, signing, onConfirm, onCance
               long ? "bg-[#00c087]" : "bg-[#ff4d4d]"
             }`}
           >
-            {signing ? "Check Solflare…" : "Confirm & sign"}
+            {signing ? "Check your wallet…" : "Confirm & sign"}
           </button>
         </div>
       </div>

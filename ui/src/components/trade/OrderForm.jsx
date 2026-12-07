@@ -118,7 +118,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   }
 
   function validate() {
-    if (!connected) return "Connect Solflare to place orders.";
+    if (!connected) return "Connect a wallet to place orders.";
     if (!(notional > 0)) return "Enter a size above zero.";
     if (type === "limit" && !(Number(limitPrice) > 0)) return "Enter a limit price above zero.";
     if ((type === "stop" || type === "take-profit") && !(Number(trigger) > 0))
@@ -217,7 +217,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   }
 
   async function authorizeSession() {
-    if (!connected) return fail("Connect Solflare first.");
+    if (!connected) return fail("Connect a wallet first.");
     if (!SESSION_PUBKEY) return fail("Session service not configured.");
     // Fee float: USD-denominated at delegation time so it survives SOL moves.
     const solMark = marks?.SOL?.price ?? MARKETS.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
@@ -317,7 +317,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   async function confirmPreview() {
     if (!preview) return fail("Nothing to confirm.");
     setPhase("signing");
-    setStatus({ ok: true, message: "Sign in Solflare…" });
+    setStatus({ ok: true, message: "Sign in your wallet…" });
     try {
       const sig = await sendWithWallet({ wallet, ixs: preview.ixs, connection });
       setPreview(null);
@@ -350,7 +350,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const needSession = meta.needsSession;
   const hasSession = !!session;
   const submitLabel = !connected
-    ? "Connect Solflare to trade"
+    ? "Connect a wallet to trade"
     : type === "iceberg" || type === "chase"
       ? hasSession ? `Arm ${meta.label}` : `Authorize session to arm ${meta.label}`
       : needSession && !hasSession
@@ -476,7 +476,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       <button type="button" onClick={submit} disabled={busy || !notional}
         className={`mt-2.5 w-full rounded-lg py-2.5 text-[12.5px] font-semibold text-black transition-all active:scale-[0.995] disabled:opacity-40 ${
           isLong ? "bg-[#00c087] hover:bg-[#00d394]" : "bg-[#ff4d4d] hover:bg-[#ff6262]"}`}>
-        {busy ? (phase === "building" ? "Building…" : phase === "preview" ? "Reviewing…" : "Check Solflare…") : submitLabel}
+        {busy ? (phase === "building" ? "Building…" : phase === "preview" ? "Reviewing…" : "Check your wallet…") : submitLabel}
       </button>
 
       {status && (

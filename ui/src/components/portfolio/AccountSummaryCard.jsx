@@ -10,7 +10,7 @@ export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buying
   if (!connected) {
     body = (
       <p className="mt-4 text-[12px] leading-relaxed text-white/40">
-        Connect Solflare to read your on-chain trader account.
+        Connect a wallet to read your on-chain trader account.
       </p>
     );
   } else if (!portfolio?.exists) {

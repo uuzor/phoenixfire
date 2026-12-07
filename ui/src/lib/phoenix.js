@@ -1,6 +1,6 @@
 // Phoenix execution layer: build owner-signed instructions with the Rise TS
 // SDK, Flight-wrap where supported, convert to web3.js, and send with the
-// connected Solflare wallet.
+// connected wallet (any supported adapter).
 //
 // Mirrors the backend's phoenix_adapter routing (Action -> NativeIx +
 // authority), but builds with the TS SDK directly in the browser:

@@ -7,7 +7,7 @@ export default function BalancesPanel({ portfolio, buyingPowerUsd, solMark }) {
   if (!portfolio?.connected) {
     return (
       <p className="px-4 py-10 text-center text-[12px] text-white/30">
-        Connect Solflare to see on-chain balances.
+        Connect a wallet to see on-chain balances.
       </p>
     );
   }

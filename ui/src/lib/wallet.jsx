@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 
-export const SOLFLARE_NAME = "Solflare";
-
 // Client-only boundary: wallet-adapter modules crash the workerd SSR runtime
 // at import time, so the real provider (./wallet-client.jsx) loads via
 // dynamic import inside an effect. SSR and first client render pass children

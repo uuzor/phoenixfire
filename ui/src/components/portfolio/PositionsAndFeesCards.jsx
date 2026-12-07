@@ -26,7 +26,7 @@ export default function PositionsAndFeesCards({ portfolio = {}, marks = {} }) {
         </div>
         <div className="mt-3 space-y-2">
           {!portfolio?.connected ? (
-            <p className="text-[11.5px] text-white/35">Connect Solflare to read positions.</p>
+            <p className="text-[11.5px] text-white/35">Connect a wallet to read positions.</p>
           ) : !entries.length ? (
             <p className="text-[11.5px] text-white/35">No open positions.</p>
           ) : (

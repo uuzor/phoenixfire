@@ -1,8 +1,9 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LineChart, Wallet } from "lucide-react";
+import { LineChart, Users, Wallet } from "lucide-react";
 
 const TABS = [
   { label: "Trade", to: "/trade", icon: LineChart },
+  { label: "Traders", to: "/traders", icon: Users },
   { label: "Portfolio", to: "/portfolio", icon: Wallet },
 ];
 

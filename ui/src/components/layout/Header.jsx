@@ -1,11 +1,12 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Settings } from "lucide-react";
 import BrandMark from "@/components/layout/BrandMark";
-import SolflareButton from "@/components/layout/SolflareButton";
+import WalletButton from "@/components/layout/WalletButton";
 
 const NAV = [
   { label: "Trade", to: "/trade" },
   { label: "Portfolio", to: "/portfolio" },
+  { label: "Traders", to: "/traders" },
 ];
 
 export default function Header() {
@@ -43,7 +44,7 @@ export default function Header() {
           >
             <Settings className="h-4 w-4" />
           </button>
-          <SolflareButton />
+          <WalletButton />
         </div>
       </div>
 
