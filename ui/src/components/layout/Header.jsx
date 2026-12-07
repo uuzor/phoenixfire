@@ -6,8 +6,6 @@ import SolflareButton from "@/components/layout/SolflareButton";
 const NAV = [
   { label: "Trade", to: "/trade" },
   { label: "Portfolio", to: "/portfolio" },
-  { label: "Referrals", to: null },
-  { label: "The Pot", to: "/pot" },
 ];
 
 export default function Header() {
@@ -22,29 +20,19 @@ export default function Header() {
         </Link>
 
         <nav className="hidden items-center gap-0.5 lg:flex">
-          {NAV.map((item) =>
-            item.to ? (
-              <Link
-                key={item.label}
-                to={item.to}
-                className={`rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
-                  pathname === item.to
-                    ? "bg-white/[0.07] text-white"
-                    : "text-white/50 hover:bg-white/[0.04] hover:text-white"
-                }`}
-              >
-                {item.label}
-              </Link>
-            ) : (
-              <span
-                key={item.label}
-                title="Referrals coming soon"
-                className="cursor-default rounded-lg px-3 py-1.5 text-[13px] text-white/25"
-              >
-                {item.label}
-              </span>
-            ),
-          )}
+          {NAV.map((item) => (
+            <Link
+              key={item.label}
+              to={item.to}
+              className={`rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
+                pathname === item.to
+                  ? "bg-white/[0.07] text-white"
+                  : "text-white/50 hover:bg-white/[0.04] hover:text-white"
+              }`}
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
 
         <div className="ml-auto flex items-center gap-1.5">

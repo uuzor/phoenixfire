@@ -1,10 +1,9 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LineChart, Wallet, Trophy } from "lucide-react";
+import { LineChart, Wallet } from "lucide-react";
 
 const TABS = [
   { label: "Trade", to: "/trade", icon: LineChart },
   { label: "Portfolio", to: "/portfolio", icon: Wallet },
-  { label: "The Pot", to: "/pot", icon: Trophy },
 ];
 
 export default function BottomNav() {

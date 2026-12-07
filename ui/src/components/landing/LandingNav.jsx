@@ -1,10 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import BrandMark from "@/components/layout/BrandMark";
 
-const LINKS = [
-  { label: "The Pot", to: "/pot" },
-  { label: "Portfolio", to: "/portfolio" },
-];
+const LINKS = [{ label: "Portfolio", to: "/portfolio" }];
 
 export default function LandingNav() {
   return (
