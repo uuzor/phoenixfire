@@ -158,7 +158,8 @@ function TraderDetailPage() {
               {positions.length === 0 ? (
                 <p className="px-4 py-10 text-center text-[12px] text-white/30">No open positions right now.</p>
               ) : (
-                <table className="w-full border-collapse">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse">
                   <thead>
                     <tr className="text-[11px] text-white/35">
                       <th className="px-4 py-2.5 text-left font-normal">Market</th>
@@ -198,6 +199,7 @@ function TraderDetailPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
               )}
             </section>
 
@@ -242,7 +244,8 @@ function TraderDetailPage() {
               <p className="px-4 py-10 text-center text-[12px] text-white/30">No recent fills found for this wallet.</p>
             ) : (
               <>
-                <table className="w-full border-collapse">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse">
                   <thead>
                     <tr className="text-[11px] text-white/35">
                       <th className="px-4 py-2.5 text-left font-normal">Market</th>
@@ -270,18 +273,19 @@ function TraderDetailPage() {
                     ))}
                   </tbody>
                 </table>
-                {hasMore && (
-                  <div className="border-t border-white/[0.06] p-3 text-center">
-                    <button
-                      type="button"
-                      onClick={loadMore}
-                      disabled={loadingMore}
-                      className="rounded-lg border border-white/15 px-4 py-1.5 text-[12px] text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40"
-                    >
-                      {loadingMore ? "Loading…" : "Load more"}
-                    </button>
-                  </div>
-                )}
+              </div>
+              {hasMore && (
+                <div className="border-t border-white/[0.06] p-3 text-center">
+                  <button
+                    type="button"
+                    onClick={loadMore}
+                    disabled={loadingMore}
+                    className="rounded-lg border border-white/15 px-4 py-1.5 text-[12px] text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40"
+                  >
+                    {loadingMore ? "Loading…" : "Load more"}
+                  </button>
+                </div>
+              )}
               </>
             )}
           </section>
