@@ -27,6 +27,7 @@ import {
 import {
   Connection,
   PublicKey,
+  SystemProgram,
   TransactionInstruction,
   TransactionMessage,
   VersionedTransaction,
@@ -216,10 +217,26 @@ export async function cancelLeg({ authority, symbol, index, direction }) {
   return out;
 }
 
+// Delegated fee float: the session key pays its own gas while the browser is
+// closed, so authorizing attaches a small USD-denominated SOL float in the
+// same atomic transaction. $1 covers ~1k intents at 5k lamports each plus
+// one-off account rent; $0.50 is the floor (below that rent alone eats it).
+export const FLOAT_USD_DEFAULT = 1;
+export const FLOAT_USD_MIN = 0.5;
+
+export function usdToLamports(usd, solMark) {
+  if (!(usd > 0) || !(solMark > 0)) return 0;
+  return Math.floor((usd / solMark) * 1_000_000_000);
+}
+
 // Owner-signed delegation for Class B/C: DelegateTrader + create/set the
 // scoped permission (STOP_LOSS | POSITION_AUTHORITY, expiry, action budget)
 // in one transaction. The wallet signs; the session key never touches this.
-export async function buildSessionAuthorization({ authority, sessionKey, expiresAt, actions }) {
+// Optionally appends a SystemProgram transfer of the fee float to the session
+// address — atomic with the delegation, so funding cannot land without the
+// grant (or vice versa). The float is spent on gas only and stays visible
+// on-chain; top-ups are plain transfers, no re-delegation needed.
+export async function buildSessionAuthorization({ authority, sessionKey, expiresAt, actions, floatLamports = 0 }) {
   const client = getFlightClient();
   const permissionPda = await getPhoenixPermissionAddress(authority, sessionKey);
   const delegateIx = await client.ixs.buildDelegateTrader({
@@ -242,7 +259,25 @@ export async function buildSessionAuthorization({ authority, sessionKey, expires
     expiresAtTimestamp: BigInt(expiresAt),
     allowedSignerActions: BigInt(actions),
   });
-  return [delegateIx, createIx, setIx];
+  const ixs = [delegateIx, createIx, setIx];
+  if (floatLamports > 0) {
+    // SystemProgram.transfer converted to kit shape so it flows through the
+    // same withBudget/sendWithWallet path as the Phoenix instructions.
+    const tix = SystemProgram.transfer({
+      fromPubkey: new PublicKey(authority),
+      toPubkey: new PublicKey(sessionKey),
+      lamports: floatLamports,
+    });
+    ixs.push({
+      programAddress: tix.programId.toBase58(),
+      accounts: tix.keys.map((k) => ({
+        address: k.pubkey.toBase58(),
+        role: (k.isWritable ? 1 : 0) | (k.isSigner ? 2 : 0),
+      })),
+      data: tix.data,
+    });
+  }
+  return ixs;
 }
 
 // kit-style ix ({ programAddress, accounts: [{address, role}], data }) ->

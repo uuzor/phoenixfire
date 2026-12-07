@@ -89,7 +89,8 @@ Install from `tools/crontab.example` (`crontab -e` on the ops host). Keep
 `npm run ops:watchdog -- --help` lists thresholds. It checks, in order:
 
 1. `/health` reachable → session fee float ≥ `--min-balance` lamports
-   (default 50M, mirrors the service boot warning); optional
+   (default 5M = 0.005 SOL, mirrors the service boot warning; the $1
+   delegation float lands well above it at normal SOL prices); optional
    `--expect-network mainnet-beta` fails closed on a fork-pointed prod box.
 2. `/status` delegation: `actionsLeft` ≥ `--min-actions` (default 25) and
    expiry beyond `--expiry-horizon-hours` (default 48h) — both mean
@@ -113,7 +114,10 @@ covers the watchdog's offline unit checks (9, no network).
   disagree.
 - **Delegation**: watchdog warns at 25 actions / 48h to expiry → wallet owner
   re-runs Authorize in the UI (owner-signed `DelegateTrader` + permission
-  set, same `SESSION_PERMISSION_BITS`). The session key itself never changes.
+  set + ~$1 fee float in the same atomic tx, same `SESSION_PERMISSION_BITS`).
+  The float tops up any time with a plain transfer to the session address
+  (watchdog's `--min-balance` line tells you when). The session key itself
+  never changes.
 - **Session key compromise**: generate a new key, update service `.env`,
   re-delegate from the wallet (new position authority), zero the old
   permission bits. Old key cannot withdraw — exposure is trade-only — but

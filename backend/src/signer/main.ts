@@ -10,8 +10,8 @@ async function main(): Promise<void> {
   try {
     const h = await svc.health();
     console.log(`[signer] session ${h.session} balance: ${h.sessionLamports ?? "unknown"} lamports`);
-    if (h.sessionLamports !== null && BigInt(h.sessionLamports) < 50_000_000n) {
-      console.warn("[signer] WARNING: session fee float below 0.05 SOL; fund it before arming strategies");
+    if (h.sessionLamports !== null && BigInt(h.sessionLamports) < 5_000_000n) {
+      console.warn("[signer] WARNING: session fee float below 0.005 SOL; top it up (plain transfer to the session address)");
     }
     const st = await svc.status();
     console.log(

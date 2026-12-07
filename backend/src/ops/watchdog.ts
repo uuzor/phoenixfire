@@ -243,7 +243,7 @@ Usage: node dist/src/ops/watchdog.js [options]
 
   --url <base>            signer base URL (env SIGNER_API_URL, default http://127.0.0.1:8787)
   --token <bearer>        bearer token (env SIGNER_API_TOKEN or SESSION_API_TOKEN)
-  --min-balance <n>       fee-float floor in lamports (default 50000000)
+  --min-balance <n>     fee-float floor in lamports (default 5000000 = 0.005 SOL)
   --min-actions <n>       delegation budget floor (default 25)
   --expiry-horizon-hours <n>  alert when delegation expires within this (default 48)
   --expect-network <name> mainnet-beta|fork — fail closed on mismatch
@@ -266,7 +266,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const baseUrl = strOpt(m, "url", { env: ["SIGNER_API_URL"], dflt: "http://127.0.0.1:8787" }).replace(/\/+$/, "");
   const report = await buildReport(baseUrl, token, {
-    minBalance: numOpt(m, "min-balance", 50_000_000),
+    minBalance: numOpt(m, "min-balance", 5_000_000),
     minActions: numOpt(m, "min-actions", 25),
     horizonHours: numOpt(m, "expiry-horizon-hours", 48),
     expectNetwork: strOpt(m, "expect-network", {}),

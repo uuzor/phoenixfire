@@ -96,6 +96,11 @@ export default function SessionBanner({ onAuthorize, authorizing, error }) {
         delegation from your wallet — the session can trade but can never
         withdraw.
       </p>
+      <p>
+        It also attaches a ~$1.00 SOL fee float the session spends on gas
+        while you are away. Small, visible on-chain, topped up any time —
+        never a deposit into anything.
+      </p>
       <button
         type="button"
         onClick={() => onAuthorize?.()}

@@ -4,6 +4,7 @@ import { useMountedWallet } from "@/lib/useMountedWallet";
 import { toast } from "sonner";
 import { priceUsdToTicksWithMarketParams, executionPriceFromSlippageBps } from "@ellipsis-labs/rise";
 import { fmtNum } from "@/data/demo";
+import { MARKETS } from "@/lib/markets";
 import { useMarket } from "@/components/market/MarketContext";
 import MarketSelector from "@/components/market/MarketSelector";
 import TokenIcon from "@/components/shared/TokenIcon";
@@ -25,6 +26,8 @@ import { STRATEGIES } from "@/lib/strategies";
 import {
   BUILDER_FEE_BPS,
   SESSION_PUBKEY,
+  FLOAT_USD_DEFAULT,
+  FLOAT_USD_MIN,
   buildMarketOrder,
   buildLimitOrder,
   buildConditionalOrder,
@@ -32,6 +35,7 @@ import {
   feeInfo,
   marketParams,
   sendWithWallet,
+  usdToLamports,
 } from "@/lib/phoenix";
 
 const DEFAULT_SLIPPAGE_BPS = 50;
@@ -41,7 +45,7 @@ function shortSig(sig) {
 }
 
 export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
-  const { market } = useMarket();
+  const { market, marks } = useMarket();
   const { connection } = useConnection();
   const wallet = useMountedWallet();
   const connected = wallet.connected;
@@ -215,14 +219,25 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   async function authorizeSession() {
     if (!connected) return fail("Connect Solflare first.");
     if (!SESSION_PUBKEY) return fail("Session service not configured.");
+    // Fee float: USD-denominated at delegation time so it survives SOL moves.
+    const solMark = marks?.SOL?.price ?? MARKETS.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
+    const floatLamports = Math.max(
+      usdToLamports(FLOAT_USD_MIN, solMark),
+      usdToLamports(FLOAT_USD_DEFAULT, solMark),
+    );
     setPhase("signing");
     setStatus({ ok: true, message: "Authorizing session in wallet…" });
     try {
+      const balance = await connection.getBalance(wallet.publicKey).catch(() => null);
+      if (balance !== null && balance < floatLamports + 10_000) {
+        return fail(`Insufficient SOL: need ~$${FLOAT_USD_DEFAULT.toFixed(2)} for the fee float plus tx fee.`);
+      }
       const ixs = await buildSessionAuthorization({
         authority: wallet.publicKey.toBase58(),
         sessionKey: SESSION_PUBKEY,
         expiresAt: Math.floor(Date.now() / 1000) + 30 * 24 * 3600,
         actions: 500,
+        floatLamports,
       });
       const sig = await sendWithWallet({ wallet, ixs, connection });
       try {
@@ -230,7 +245,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       } catch { /* ignore */ }
       setSessionVersion((v) => v + 1);
       setPhase("idle");
-      setStatus({ ok: true, message: `Session authorized.`, sig });
+      setStatus({ ok: true, message: `Session authorized + $${FLOAT_USD_DEFAULT.toFixed(2)} fee float attached.`, sig });
       return { ok: true, sig };
     } catch (e) {
       return fail(e?.message ?? String(e));
