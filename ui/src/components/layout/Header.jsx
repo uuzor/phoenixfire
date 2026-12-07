@@ -11,6 +11,7 @@ const NAV = [
 
 export default function Header() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isActive = (to) => pathname === to || pathname.startsWith(`${to}/`);
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0a0a0a]/85 backdrop-blur-xl">
@@ -26,7 +27,7 @@ export default function Header() {
               key={item.label}
               to={item.to}
               className={`rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
-                pathname === item.to
+                isActive(item.to)
                   ? "bg-white/[0.07] text-white"
                   : "text-white/50 hover:bg-white/[0.04] hover:text-white"
               }`}

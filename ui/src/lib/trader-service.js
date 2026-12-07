@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createPhoenixClient } from "@ellipsis-labs/rise";
+import { Connection, PublicKey } from "@solana/web3.js";
+import { createPhoenixClient, decodeGlobalTraderIndex, decodeTrader } from "@ellipsis-labs/rise";
 
 // Public Phoenix data proxied through same-origin server functions so the
 // browser never talks to third-party APIs directly and responses stay
@@ -65,14 +66,19 @@ async function marketParams() {
       const client = createPhoenixClient({ apiUrl: API, rpcUrl, exchangeMetadata: { stream: false } });
       const snap = await client.exchange.ready();
       const bySymbol = {};
+      const byId = {};
       for (const m of snap.markets ?? []) {
         if (m?.symbol && Number.isFinite(Number(m.baseLotsDecimals))) {
-          bySymbol[m.symbol] = { dec: Number(m.baseLotsDecimals), tickSize: Number(m.tickSize ?? 1) };
+          const entry = { dec: Number(m.baseLotsDecimals), tickSize: Number(m.tickSize ?? 1), symbol: m.symbol };
+          bySymbol[m.symbol] = entry;
+          if (m.assetId !== undefined && m.assetId !== null) byId[String(m.assetId)] = entry;
         }
       }
-      return bySymbol;
+      return { bySymbol, byId };
     } catch {
-      return { SOL: { dec: 2, tickSize: 100 }, BTC: { dec: 4, tickSize: 100 }, ETH: { dec: 3, tickSize: 100 } };
+      const fbs = {};
+      for (const [sym, dec] of Object.entries(FALLBACK_DECIMALS)) fbs[sym] = { dec, tickSize: 100 };
+      return { bySymbol: fbs, byId: {} };
     }
   });
 }
@@ -138,7 +144,7 @@ export async function snapshotPositions(snap, marks, params) {
     collateralUsd += Number(sub?.collateral ?? 0) / 1_000_000;
     for (const row of sub?.positions ?? []) {
       if (!row?.symbol || !(marks[row.symbol] > 0)) continue;
-      const dec = params?.[row.symbol]?.dec ?? FALLBACK_DECIMALS[row.symbol] ?? 2;
+      const dec = params?.bySymbol?.[row.symbol]?.dec ?? FALLBACK_DECIMALS[row.symbol] ?? 2;
       const norm = normalizePosition(row, marks[row.symbol], dec);
       if (norm) positions.push(norm);
     }
@@ -164,8 +170,8 @@ const PNL_RESOLUTIONS = ["1m", "5m", "15m", "1h", "4h", "1d", "1w", "1M"];
 export const getWatchedTraders = createServerFn({ method: "POST" })
   .validator((data) => {
     const wallets = data?.wallets;
-    if (!Array.isArray(wallets) || !wallets.length || wallets.length > 40) {
-      throw new Error("wallets must be a non-empty array (max 40)");
+    if (!Array.isArray(wallets) || !wallets.length || wallets.length > 80) {
+      throw new Error("wallets must be a non-empty array (max 80)");
     }
     if (!wallets.every(isWallet)) throw new Error("wallets must be base58 addresses");
     return { wallets };
@@ -212,6 +218,93 @@ export const getTraderState = createServerFn({ method: "GET" })
     const [marks, params] = await Promise.all([marksFor(symbols), marketParams()]);
     const { positions, collateralUsd } = await snapshotPositions(raw, marks, params);
     return { ok: true, positions, collateralUsd };
+  });
+
+/**
+ * On-chain discovery: read the GlobalTraderIndex, decode every active
+ * trader, and return the largest open books not already tracked. This is the
+ * client-callable version of the one-off GTI sweep — same source of truth,
+ * cached 10 minutes, safe to call from the list page's "Discover" button.
+ */
+export const scanChainTraders = createServerFn({ method: "POST" })
+  .validator((data) => {
+    const limit = data?.limit === undefined ? 12 : Number(data.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new Error("limit must be 1..25");
+    const exclude = Array.isArray(data?.exclude) ? data.exclude.filter(isWallet).slice(0, 200) : [];
+    return { limit, exclude };
+  })
+  .handler(async ({ data }) => {
+    return cached(`scan:${data.limit}:${data.exclude.length}`, 10 * 60 * 1000, async () => {
+      const rpcUrl = (typeof process !== "undefined" && process.env?.PHOENIX_RPC_URL) || "https://api.mainnet-beta.solana.com";
+      const conn = new Connection(rpcUrl, "confirmed");
+      const client = createPhoenixClient({ apiUrl: API, rpcUrl, exchangeMetadata: { stream: false } });
+      const [snap, params] = await Promise.all([client.exchange.ready().catch(() => null), marketParams()]);
+      const addrs = snap?.exchange?.globalTraderIndex ?? [];
+      if (!addrs.length) throw new Error("exchange snapshot has no trader index");
+      const infos = await conn.getMultipleAccountsInfo(addrs.map((a) => new PublicKey(String(a))), "confirmed");
+      const bufs = infos.filter(Boolean).map((i) => i.data);
+      if (!bufs.length) throw new Error("trader index accounts unreadable");
+      const gti = decodeGlobalTraderIndex(bufs);
+      const pdas = gti.entries.map((e) => String(e.trader));
+      // wallet -> assetId -> signed base lots (merge multi-PDA wallets).
+      const books = new Map();
+      for (let i = 0; i < pdas.length; i += 100) {
+        const accs = await conn.getMultipleAccountsInfo(
+          pdas.slice(i, i + 100).map((a) => new PublicKey(a)),
+          "confirmed",
+        );
+        for (const info of accs) {
+          if (!info) continue;
+          try {
+            const t = decodeTrader(info.data);
+            const wallet = String(t.authority);
+            if (data.exclude.includes(wallet)) continue;
+            const entries = t.positions?.entries ?? [];
+            for (const e of entries) {
+              let lots = 0n;
+              try {
+                lots = BigInt(e?.value?.baseLotPosition ?? 0);
+              } catch {
+                continue;
+              }
+              if (lots === 0n) continue;
+              const key = `${wallet}`;
+              if (!books.has(key)) books.set(key, { wallet, lots: new Map() });
+              const book = books.get(key);
+              const aid = String(e?.key ?? e?.assetId ?? "");
+              book.lots.set(aid, (book.lots.get(aid) ?? 0n) + lots);
+            }
+          } catch {
+            /* skip undecodable accounts */
+          }
+        }
+      }
+      // Notional-rank with live marks so the biggest books surface first.
+      const aids = [...new Set([...books.values()].flatMap((b) => [...b.lots.keys()]))];
+      const symById = {};
+      for (const aid of aids) {
+        const m = params.byId?.[aid];
+        if (m) symById[aid] = m.symbol;
+      }
+      const marks = await marksFor(Object.values(symById));
+      const scored = [];
+      for (const b of books.values()) {
+        let notional = 0;
+        let openCount = 0;
+        for (const [aid, lots] of b.lots) {
+          if (lots === 0n) continue;
+          const sym = symById[aid];
+          const px = sym ? marks[sym] : undefined;
+          const dec = sym ? params.bySymbol?.[sym]?.dec ?? FALLBACK_DECIMALS[sym] : undefined;
+          if (px === undefined || dec === undefined) continue;
+          notional += (Math.abs(Number(lots)) / 10 ** dec) * px;
+          openCount += 1;
+        }
+        if (openCount > 0) scored.push({ wallet: b.wallet, totalNotionalUsd: notional, openCount });
+      }
+      scored.sort((a, b) => b.totalNotionalUsd - a.totalNotionalUsd);
+      return { ok: true, traders: scored.slice(0, data.limit), scanned: books.size };
+    });
   });
 
 export const getTraderTrades = createServerFn({ method: "GET" })

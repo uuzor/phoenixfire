@@ -6,6 +6,7 @@ import AppShell from "@/components/layout/AppShell";
 import TokenIcon from "@/components/shared/TokenIcon";
 import { FEATURED_TRADERS } from "@/data/featuredTraders";
 import { rankRows, shortWallet, useWatchedTraders } from "@/lib/useTraders";
+import { scanChainTraders } from "@/lib/trader-service";
 import { fmtNum } from "@/data/demo";
 
 export const Route = createFileRoute("/traders/")({
@@ -43,84 +44,93 @@ function copyWallet(wallet) {
   }
 }
 
-function TraderCard({ rank, row }) {
-  const totalPnl = row.positions.reduce((s, p) => s + (p.pnlUsd ?? 0), 0);
-  const hasPnl = row.positions.some((p) => p.pnlUsd !== null && p.pnlUsd !== undefined);
+function OpenCell({ row }) {
+  if (!row.positions.length) return <span className="text-white/25">—</span>;
   return (
-    <Link
-      to="/traders/$wallet"
-      params={{ wallet: row.wallet }}
-      className="group block min-w-0 rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-3.5 transition-colors hover:border-white/20"
-    >
-      <div className="flex items-center gap-2.5">
-        <span className="tnum grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/[0.05] text-[12px] font-semibold text-white/60">
-          {rank}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="mono block truncate text-[13px] font-medium text-white/90">
-            {shortWallet(row.wallet)}
-          </span>
-          <span className="text-[10.5px] text-white/35">
-            {row.positions.length} open{row.positions.length === 1 ? "" : "s"} · ${fmtNum(row.totalNotionalUsd)} notional
-          </span>
-        </span>
-        <button
-          type="button"
-          aria-label="Copy wallet address"
-          onClick={(e) => {
-            e.preventDefault();
-            copyWallet(row.wallet);
-          }}
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/35 transition-colors hover:bg-white/[0.06] hover:text-white"
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </button>
-        <ArrowUpRight className="h-4 w-4 shrink-0 text-white/25 transition-all group-hover:translate-x-px group-hover:text-white/60" />
-      </div>
-
-      <div className="mt-2.5 space-y-1.5 border-t border-white/[0.05] pt-2.5">
+    <span className="inline-flex items-center gap-1.5">
+      <span className="flex -space-x-1">
         {row.positions.slice(0, 4).map((p) => (
-          <div key={p.symbol} className="flex items-center gap-2 text-[12px]">
-            <TokenIcon base={p.symbol} size={18} />
-            <span className="font-medium">{p.symbol}</span>
-            <span className={p.side === "long" ? "text-[#00c087]" : "text-[#ff4d4d]"}>
-              {p.side === "long" ? "Long" : "Short"}
-            </span>
-            <span className="tnum ml-auto text-white/70">${fmtNum(p.notionalUsd)}</span>
-            <PnlBadge value={p.pnlUsd} />
-          </div>
+          <TokenIcon key={p.symbol} base={p.symbol} size={18} className="ring-1 ring-[#0c0c0c]" />
         ))}
-        {row.positions.length > 4 && (
-          <p className="text-[11px] text-white/30">+{row.positions.length - 4} more positions</p>
-        )}
-      </div>
+      </span>
+      <span className="text-[12px] text-white/70">
+        {row.positions.length} open{row.positions.length === 1 ? "" : "s"}
+      </span>
+    </span>
+  );
+}
 
-      <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.05] pt-2.5 text-[11.5px]">
-        <span className="text-white/35">Open PnL {hasPnl ? "" : "(entries older than history)"}</span>
-        <PnlBadge value={hasPnl ? totalPnl : null} />
-      </div>
-    </Link>
+function TradersTable({ rows }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-white/[0.07] bg-[#0c0c0c]">
+      <table className="w-full min-w-[640px] border-collapse text-left">
+        <thead>
+          <tr className="border-b border-white/[0.06] text-[11px] text-white/35">
+            <th className="px-4 py-2.5 font-normal">#</th>
+            <th className="px-4 py-2.5 font-normal">Trader</th>
+            <th className="px-4 py-2.5 font-normal">Open positions</th>
+            <th className="px-4 py-2.5 text-right font-normal">Notional</th>
+            <th className="px-4 py-2.5 text-right font-normal">Open PnL</th>
+            <th className="px-4 py-2.5 text-right font-normal"><span className="sr-only">Open</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => {
+            const hasPnl = row.positions.some((p) => p.pnlUsd !== null && p.pnlUsd !== undefined);
+            const totalPnl = row.positions.reduce((s, p) => s + (p.pnlUsd ?? 0), 0);
+            const flat = !row.positions.length;
+            return (
+              <tr key={row.wallet} className={`border-t border-white/[0.04] transition-colors hover:bg-white/[0.02] ${flat ? "opacity-45" : ""}`}>
+                <td className="tnum px-4 py-2.5 text-[12px] text-white/35">{i + 1}</td>
+                <td className="px-4 py-2.5">
+                  <span className="flex items-center gap-2">
+                    <span className="mono text-[12px] font-medium text-white/85">{shortWallet(row.wallet)}</span>
+                    <button
+                      type="button"
+                      aria-label="Copy wallet address"
+                      onClick={() => copyWallet(row.wallet)}
+                      className="grid h-6 w-6 place-items-center rounded text-white/30 transition-colors hover:bg-white/[0.06] hover:text-white"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                  </span>
+                </td>
+                <td className="px-4 py-2.5">
+                  <OpenCell row={row} />
+                </td>
+                <td className="tnum px-4 py-2.5 text-right text-[12px] text-white/80">${fmtNum(row.totalNotionalUsd)}</td>
+                <td className="px-4 py-2.5 text-right">
+                  <PnlBadge value={hasPnl ? totalPnl : null} />
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  <Link
+                    to="/traders/$wallet"
+                    params={{ wallet: row.wallet }}
+                    aria-label={`Open ${shortWallet(row.wallet)}`}
+                    className="inline-grid h-7 w-7 place-items-center rounded-md text-white/30 transition-colors hover:bg-white/[0.06] hover:text-white"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function ListSkeleton() {
   return (
-    <div aria-hidden className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label="Loading traders">
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className={`h-7 w-7 rounded-lg ${SHIMMER}`} />
-            <div className="flex-1">
-              <div className={`h-4 w-32 rounded ${SHIMMER}`} />
-              <div className={`mt-1.5 h-3 w-44 rounded ${SHIMMER}`} />
-            </div>
-          </div>
-          {[0, 1, 2].map((j) => (
-            <div key={j} className="mt-2 flex items-center gap-2">
-              <div className={`h-[18px] w-[18px] rounded-full ${SHIMMER}`} />
-              <div className={`h-3 flex-1 rounded ${SHIMMER}`} />
-            </div>
-          ))}
+    <div aria-hidden aria-label="Loading traders" className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c]">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <div key={i} className="flex items-center gap-3 border-t border-white/[0.04] px-4 py-3 first:border-t-0">
+          <div className={`h-4 w-6 rounded ${SHIMMER}`} />
+          <div className={`h-4 w-32 rounded ${SHIMMER}`} />
+          <div className={`hidden h-4 w-40 rounded sm:block ${SHIMMER}`} />
+          <div className={`ml-auto h-4 w-20 rounded ${SHIMMER}`} />
+          <div className={`h-4 w-16 rounded ${SHIMMER}`} />
         </div>
       ))}
     </div>
@@ -128,10 +138,32 @@ function ListSkeleton() {
 }
 
 function TradersPage() {
-  const { rows, error, updatedAt, loading } = useWatchedTraders();
+  const [extra, setExtra] = useState([]);
+  const [scanning, setScanning] = useState(false);
+  const [scanInfo, setScanInfo] = useState(null);
+  const wallets = useMemo(() => [...FEATURED_TRADERS, ...extra], [extra]);
+  const { rows, error, updatedAt, loading } = useWatchedTraders({ wallets });
   const [sort, setSort] = useState("pnl");
   const [query, setQuery] = useState("");
   const [paste, setPaste] = useState("");
+
+  const scanMore = async () => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      const res = await scanChainTraders({ data: { limit: 12, exclude: wallets } });
+      const fresh = (res?.traders ?? [])
+        .map((t) => t.wallet)
+        .filter((w) => typeof w === "string" && !wallets.includes(w));
+      if (fresh.length) setExtra((prev) => [...prev, ...fresh.filter((w) => !prev.includes(w))]);
+      setScanInfo({ added: fresh.length, scanned: res?.scanned ?? null });
+      if (!fresh.length) toast("No new traders", { description: "The biggest open books are already listed." });
+    } catch (e) {
+      toast.error("Discovery failed", { description: String(e?.message ?? e).slice(0, 160) });
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const ranked = useMemo(() => {
     if (!rows) return null;
@@ -204,8 +236,26 @@ function TradersPage() {
             View trader
           </Link>
         ) : (
-          <span className="shrink-0 text-[11px] text-white/25">{FEATURED_TRADERS.length} tracked</span>
+          <span className="shrink-0 text-[11px] text-white/25">{wallets.length} tracked</span>
         )}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={scanMore}
+          disabled={scanning || loading}
+          className="rounded-lg border border-white/15 px-3 py-1.5 text-[12px] text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40"
+        >
+          {scanning ? "Scanning chain…" : "Discover more on-chain"}
+        </button>
+        <span className="text-[11px] text-white/30">
+          {scanInfo
+            ? scanInfo.added
+              ? `+${scanInfo.added} new book${scanInfo.added === 1 ? "" : "s"}${scanInfo.scanned ? ` (${scanInfo.scanned} active traders scanned)` : ""}`
+              : "Already tracking the biggest books."
+            : "Scans live open interest beyond the seeded list."}
+        </span>
       </div>
 
       <div className="mt-3">
@@ -228,11 +278,7 @@ function TradersPage() {
             No traders match “{query}”.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {visible.map((row, i) => (
-              <TraderCard key={row.wallet} rank={i + 1} row={row} />
-            ))}
-          </div>
+          <TradersTable rows={visible} />
         )}
       </div>
     </AppShell>

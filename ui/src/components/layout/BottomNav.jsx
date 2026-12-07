@@ -9,12 +9,13 @@ const TABS = [
 
 export default function BottomNav() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isActive = (to) => pathname === to || pathname.startsWith(`${to}/`);
 
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
       <div className="mx-auto flex max-w-md items-center gap-1 rounded-2xl border border-white/[0.08] bg-[#111111]/95 p-1.5 shadow-[0_-10px_30px_rgba(0,0,0,0.55)] backdrop-blur-xl">
         {TABS.map(({ label, to, icon: Icon }) => {
-          const active = pathname === to;
+          const active = isActive(to);
           return (
             <Link
               key={to}
