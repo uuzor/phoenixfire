@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import AppShell from "@/components/layout/AppShell";
 import BottomPanel from "@/components/shared/BottomPanel";
@@ -8,6 +8,7 @@ import MarketBar from "@/components/trade/MarketBar";
 import OrderBook from "@/components/trade/OrderBook";
 import OrderForm from "@/components/trade/OrderForm";
 import TradeViewToggle from "@/components/trade/TradeViewToggle";
+import TradePageSkeleton, { TRADE_GRID_CLASSES } from "@/components/trade/TradeSkeleton";
 import { useMarket } from "@/components/market/MarketContext";
 import { usePortfolio, LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
 import { fmtNum } from "@/data/demo";
@@ -40,6 +41,17 @@ function TradeContent({ orders, setOrders, mobileView }) {
   const { market, markets, marks } = useMarket();
   const portfolio = usePortfolio();
 
+  // Page skeleton until the first live feed lands (or a timeout, after which
+  // the panels' registry/demo fallbacks render instead of hanging forever).
+  const [liveIn, setLiveIn] = useState({ chart: false, book: false });
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setExpired(true), 9000);
+    return () => clearTimeout(t);
+  }, []);
+  const markLive = (key) => setLiveIn((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  const ready = expired || liveIn.chart || liveIn.book;
+
   const solMark = marks?.SOL?.price ?? markets.find((m) => m.base === "SOL")?.fallbackPrice ?? 0;
   const collateralSol = (portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
   const buyingPowerUsd = useMemo(
@@ -62,19 +74,24 @@ function TradeContent({ orders, setOrders, mobileView }) {
 
   return (
     <>
-      <div className="mt-3 grid gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_300px_336px]">
-        <div className={`lg:col-span-2 xl:col-span-1 ${showCharts ? "block" : "hidden lg:block"}`}>
-          <ChartPanel />
+      {!ready && <TradePageSkeleton />}
+      {/* Panels mount immediately (hooks start fetching) but stay hidden
+          until the first live feed lands — no unmount/remount WS churn. */}
+      <div className={ready ? "contents" : "hidden"}>
+        <div className={TRADE_GRID_CLASSES}>
+          <div className={`${showCharts ? "block" : "hidden lg:block"}`}>
+            <ChartPanel onLive={() => markLive("chart")} />
+          </div>
+          <div className={showCharts ? "block" : "hidden lg:block"}>
+            <OrderBook onLive={() => markLive("book")} />
+          </div>
+          <div className={showTrade ? "block" : "hidden lg:block"}>
+            <OrderForm onPlace={placeOrder} buyingPowerUsd={buyingPowerUsd} />
+          </div>
         </div>
-        <div className={showCharts ? "block" : "hidden lg:block"}>
-          <OrderBook />
+        <div className={`mt-3 ${showTrade ? "block" : "hidden"} lg:block`}>
+          <BottomPanel orders={orders} portfolio={portfolio} marks={marks} buyingPowerUsd={buyingPowerUsd} solMark={solMark} />
         </div>
-        <div className={showTrade ? "block" : "hidden lg:block"}>
-          <OrderForm onPlace={placeOrder} buyingPowerUsd={buyingPowerUsd} />
-        </div>
-      </div>
-      <div className={`mt-3 ${showTrade ? "block" : "hidden"} lg:block`}>
-        <BottomPanel orders={orders} portfolio={portfolio} marks={marks} buyingPowerUsd={buyingPowerUsd} solMark={solMark} />
       </div>
     </>
   );

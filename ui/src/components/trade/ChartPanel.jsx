@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Crosshair, Eraser, LineChart, Magnet, Maximize2, PenLine, Ruler } from "lucide-react";
 import CandleChart from "@/components/trade/CandleChart";
 import { useMarket } from "@/components/market/MarketContext";
@@ -16,11 +16,16 @@ const TOOLS = [
   { Icon: Eraser, label: "Clear drawings" },
 ];
 
-export default function ChartPanel() {
+export default function ChartPanel({ onLive = null }) {
   const { market } = useMarket();
   const [timeframe, setTimeframe] = useState("15m");
   const [range, setRange] = useState("All");
   const { candles: liveCandles, live } = useLiveCandles(market.base, timeframe);
+
+  // Tell the page skeleton when the first live seed lands.
+  useEffect(() => {
+    if (live && liveCandles?.length) onLive?.();
+  }, [live, liveCandles, onLive]);
 
   const all = live && liveCandles?.length ? liveCandles : candlesFor(timeframe, market);
   const slice = RANGE_SLICE[range] ?? 1;

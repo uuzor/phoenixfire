@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { fmtNum, fmtTime, orderBook as mockBook, recentTrades as mockTrades } from "@/data/demo";
 import { useMarket } from "@/components/market/MarketContext";
 import { useLiveBook, useLiveTrades } from "@/lib/useLive";
@@ -23,11 +23,16 @@ function BookRow({ price, qty, depth, side, dp }) {
   );
 }
 
-export default function OrderBook() {
+export default function OrderBook({ onLive = null }) {
   const { market } = useMarket();
   const [tab, setTab] = useState("book");
   const { book: liveBook, live: bookLive } = useLiveBook(market.base);
   const { trades: liveTrades, live: tradesLive } = useLiveTrades(market.base);
+
+  // Tell the page skeleton when the first live snapshot lands.
+  useEffect(() => {
+    if (bookLive) onLive?.();
+  }, [bookLive, onLive]);
 
   const { asks, bids } = useMemo(
     () => (bookLive && liveBook ? liveBook : mockBook(market)),
