@@ -56,7 +56,7 @@ async function fetchPortfolio(publicKey, connection) {
   // downstream arithmetic ever mixes bigint with number.
   const walletLamports = asNum(walletLamportsRaw);
   if (!traderInfo) {
-    return { exists: false, walletLamports, positions: {}, legs: [], collateralLamports: 0 };
+    return { exists: false, walletLamports, positions: {}, legs: [], collateralLamports: 0, spotBalances: {} };
   }
   const trader = decodeTrader(traderInfo.data);
   const positions = {};
@@ -64,6 +64,22 @@ async function fetchPortfolio(publicKey, connection) {
     const lots = asNum(e.value?.baseLotPosition);
     if (lots !== 0) positions[String(e.key)] = lots;
   }
+  // Trader spot balances in native base units (SOL lamports, USDC base
+  // units), keyed by symbol via the live collateral registry. Powers the
+  // trade-token gate in the order form.
+  let spotBalances = {};
+  try {
+    const { getCollateralAssets } = await import("@/lib/market-data");
+    const reg = await getCollateralAssets();
+    const byIndex = new Map((reg ?? []).map((a) => [Number(a.assetIndex), a.symbol]));
+    for (const sc of trader.spotCollaterals ?? []) {
+      const sym = byIndex.get(Number(sc.assetIndex));
+      if (sym === "SOL" || sym === "USDC") spotBalances[sym] = asNum(sc.balance);
+    }
+  } catch {
+    spotBalances = {};
+  }
+  if (spotBalances.SOL == null) spotBalances.SOL = asNum(trader.nativeSolCollateral);
   let legs = [];
   try {
     const condAddr = await getPhoenixConditionalOrdersAddress({ traderAccount });
@@ -102,6 +118,7 @@ async function fetchPortfolio(publicKey, connection) {
     positions,
     legs,
     collateralLamports: asNum(trader.nativeSolCollateral),
+    spotBalances,
   };
 }
 

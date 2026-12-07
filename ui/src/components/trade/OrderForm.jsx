@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { useMountedWallet } from "@/lib/useMountedWallet";
 import { toast } from "sonner";
@@ -28,7 +28,6 @@ import {
   SESSION_PUBKEY,
   FLOAT_USD_DEFAULT,
   FLOAT_USD_MIN,
-  buildDeposit,
   buildMarketOrder,
   buildLimitOrder,
   buildConditionalOrder,
@@ -39,6 +38,7 @@ import {
   usdToLamports,
 } from "@/lib/phoenix";
 import { COLLATERAL, baseUnitsToUi, useCollateralBalances } from "@/lib/collateral";
+import { usePortfolio } from "@/lib/usePortfolio";
 
 const DEFAULT_SLIPPAGE_BPS = 50;
 
@@ -77,10 +77,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const [status, setStatus] = useState(null);
   const [preview, setPreview] = useState(null);
   const [sessionVersion, setSessionVersion] = useState(0);
-  // Margin source chosen in the confirmation card: "existing" uses whatever
-  // collateral is already in the trader account; SOL/USDC bundles a deposit
-  // of the required margin atomically with the order (one signature).
-  const [marginToken, setMarginToken] = useState("existing");
+  // Token the user places the trade with (SOL or USDC). Picked in the form
+  // before the preview; submit() refuses to build the preview until the
+  // combined trader + wallet balance covers the required margin.
+  const [tradeToken, setTradeToken] = useState("SOL");
 
   useEffect(() => {
     setLimitDraft(null);
@@ -286,49 +286,46 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     return rows;
   }
 
-  // Margin funding for the confirmation card. "existing" places the order
-  // against collateral already in the trader account; SOL/USDC bundles a
-  // deposit of exactly the required margin atomically before the order in
-  // one signature. Only SOL (via SOL mark) and USDC (1:1) have exact prices
-  // here — other whitelisted tokens are deposited via the Deposit modal.
+  // Token gate, checked BEFORE the main preview builds: the user must hold
+  // the required margin in the chosen token across trader account + wallet.
+  // Trader spot balances come from the chain (spotCollaterals mapped through
+  // the live collateral registry); wallet balances from useCollateralBalances.
+  // Reduce-only exits need no new margin and skip the gate.
+  const portfolio = usePortfolio();
   const { balances: walletBalances, loading: balancesLoading } = useCollateralBalances(connected);
-  const fundingOptions = useMemo(() => {
-    const balOf = (sym) => {
-      const entry = walletBalances?.[sym];
-      if (!entry) return null;
-      return baseUnitsToUi(entry.raw ?? 0n, entry.decimals ?? 9);
-    };
-    const needFor = (sym) => {
-      if (sym === "SOL") return solMark > 0 ? margin / solMark : null;
-      if (sym === "USDC") return margin;
-      return null;
-    };
-    return ["SOL", "USDC"].map((sym) => {
-      const metaC = COLLATERAL.find((c) => c.symbol === sym);
-      const need = needFor(sym);
-      const have = balOf(sym);
-      const needBase = need == null ? null : BigInt(Math.max(0, Math.floor(need * 10 ** (metaC?.decimals ?? 9))));
-      const haveBase = walletBalances?.[sym] ? BigInt(walletBalances[sym].raw ?? 0n) : null;
-      // SOL deposits leave a dust buffer for the tx fee itself.
-      const short = needBase == null || haveBase == null ? null : sym === "SOL" ? needBase + 20_000n > haveBase : needBase > haveBase;
-      return { symbol: sym, decimals: metaC?.decimals ?? 9, mint: metaC?.mint ?? null, need, have, ok: short === false, short, loading: balancesLoading && have == null };
-    });
-  }, [walletBalances, balancesLoading, margin, solMark]);
-
-  const fundingChoice = marginToken === "existing" ? null : fundingOptions.find((o) => o.symbol === marginToken) ?? null;
-  const fundingProblem = (() => {
-    if (!fundingChoice) return null;
-    if (fundingChoice.have == null) return null; // balances still loading; rechecked at confirm
-    if (fundingChoice.need == null || !(fundingChoice.need > 0)) return null;
-    if (fundingChoice.short) return `Insufficient ${fundingChoice.symbol} in wallet for the ${fmtNum(margin)} USDC margin.`;
-    return null;
+  const tradeTokenMeta = COLLATERAL.find((c) => c.symbol === tradeToken) ?? { decimals: tradeToken === "SOL" ? 9 : 6 };
+  const tokenNeed = tradeToken === "SOL" ? (solMark > 0 ? margin / solMark : null) : margin;
+  const tokenHave = (() => {
+    if (!connected) return null;
+    const raw = portfolio.data?.spotBalances?.[tradeToken];
+    const traderHave = typeof raw === "number" ? raw / 10 ** tradeTokenMeta.decimals : (portfolio.loading ? null : 0);
+    const wb = walletBalances?.[tradeToken];
+    const walletHave = wb ? baseUnitsToUi(wb.raw ?? 0n, wb.decimals ?? tradeTokenMeta.decimals) : (balancesLoading ? null : 0);
+    if (traderHave == null || walletHave == null) return null;
+    return traderHave + walletHave;
   })();
+
+  function tokenGate() {
+    if (reduceOnly) return null;
+    if (!(tokenNeed > 0)) return null;
+    if (tokenHave == null) return "Reading on-chain balances — try again in a moment.";
+    if (tokenHave < tokenNeed) {
+      return `Insufficient ${tradeToken}: have ${fmtNum(tokenHave, 4)}, need ~${fmtNum(tokenNeed, 4)} for margin.`;
+    }
+    return null;
+  }
 
   async function submit() {
     const problem = validate();
     if (problem) {
       toast.error("Order invalid", { description: problem });
       return fail(problem);
+    }
+    // Token gate: no preview until the chosen token covers the margin.
+    const gateProblem = tokenGate();
+    if (gateProblem) {
+      toast.error(`Insufficient ${tradeToken}`, { description: gateProblem });
+      return fail(gateProblem);
     }
     if (type === "iceberg" || type === "chase") {
       const record = {
@@ -348,8 +345,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     setStatus({ ok: true, message: "Building instructions…" });
     try {
       const { ixs, detail } = await buildIxs();
-      setMarginToken("existing");
-      setPreview({ ixs, detail, side, strategy: meta.label, rows: previewRows() });
+      setPreview({ ixs, detail: `${detail} · via ${tradeToken}`, side, strategy: meta.label, rows: previewRows() });
       setPhase("preview");
       setStatus({ ok: true, message: "Review the order, then confirm." });
       return { ok: true, preview: true };
@@ -362,32 +358,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
 
   async function confirmPreview() {
     if (!preview) return fail("Nothing to confirm.");
-    if (fundingProblem) {
-      toast.error("Insufficient balance", { description: fundingProblem });
-      return fail(fundingProblem);
-    }
     setPhase("signing");
     setStatus({ ok: true, message: "Sign in your wallet…" });
     try {
-      let ixs = preview.ixs;
-      let detail = preview.detail;
-      // Bundle the margin deposit atomically before the order when the user
-      // picked a funding token in the confirmation card.
-      if (fundingChoice && fundingChoice.need > 0) {
-        const amountBaseUnits = BigInt(Math.max(1, Math.floor(fundingChoice.need * 10 ** fundingChoice.decimals)));
-        const haveBase = walletBalances?.[fundingChoice.symbol] ? BigInt(walletBalances[fundingChoice.symbol].raw ?? 0n) : null;
-        const needBase = fundingChoice.symbol === "SOL" ? amountBaseUnits + 20_000n : amountBaseUnits;
-        if (haveBase != null && needBase > haveBase) throw new Error(`Insufficient ${fundingChoice.symbol} in wallet for the margin deposit.`);
-        const depositIxs = await buildDeposit({
-          authority: wallet.publicKey.toBase58(),
-          symbol: fundingChoice.symbol,
-          mint: fundingChoice.mint,
-          amountBaseUnits,
-        });
-        ixs = [...depositIxs, ...preview.ixs];
-        detail = `Fund ${fmtNum(fundingChoice.need, fundingChoice.symbol === "USDC" ? 2 : 4)} ${fundingChoice.symbol} margin + ${preview.detail}`;
-      }
-      const sig = await sendWithWallet({ wallet, ixs, connection });
+      const sig = await sendWithWallet({ wallet, ixs: preview.ixs, connection });
       setPreview(null);
       setPhase("idle");
       setStatus({ ok: true, message: "Confirmed on mainnet.", sig });
@@ -395,10 +369,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
         symbol: market.symbol, side, type, size: notional, price,
         leverage: activeLeverage, marginMode, reduceOnly,
         status: "Confirmed", strategy: meta.label, feeKind, wrapped,
-        detail, sig, ts: Date.now(),
+        detail: preview.detail, sig, ts: Date.now(),
       });
       toast.success(`${market.symbol} · ${side} ${fmtNum(notional)} USDC`, {
-        description: `${detail} · ${shortSig(sig)}`,
+        description: `${preview.detail} · ${shortSig(sig)}`,
       });
       return { ok: true, sig };
     } catch (e) {
@@ -447,6 +421,41 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       <div className="mt-2 flex items-center gap-1.5">
         <LeveragePicker value={activeLeverage} onChange={setLeverage} maxLeverage={market.maxLeverage} />
         <MarginModeControl value={marginMode} onChange={setMarginMode} />
+      </div>
+
+      <div className="mt-2">
+        <span className="text-[11px] text-white/40">Trade with</span>
+        <div className="mt-1 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Trade token">
+          {["SOL", "USDC"].map((sym) => {
+            const active = tradeToken === sym;
+            const meta = COLLATERAL.find((c) => c.symbol === sym);
+            return (
+              <button
+                key={sym}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setTradeToken(sym)}
+                className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                  active ? "border-white/25 bg-white/[0.06]" : "border-white/10 hover:border-white/25"
+                }`}
+              >
+                <TokenIcon base={sym} logoUri={meta?.logoUri} tint={meta?.displayColor} size={20} />
+                <span>
+                  <span className="block text-[12px] font-medium text-white/90">{sym}</span>
+                  <span className="block text-[10px] text-white/35">{sym === "SOL" ? "Native" : "Stablecoin"}</span>
+                </span>
+                <span className={`ml-auto h-1.5 w-1.5 rounded-full ${active ? "bg-[#00c087]" : "bg-white/20"}`} />
+              </button>
+            );
+          })}
+        </div>
+        <p className="tnum mt-1 text-[10.5px] text-white/35">
+          {tokenHave == null
+            ? "Checking balances…"
+            : <>Balance {fmtNum(tokenHave, 4)} {tradeToken} · need ~{fmtNum(tokenNeed ?? 0, 4)} for margin</>}
+          {reduceOnly && " · reduce-only skips this check"}
+        </p>
       </div>
 
       {type === "limit" && (
@@ -571,11 +580,6 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
           signing={phase === "signing"}
           onConfirm={confirmPreview}
           onCancel={cancelPreview}
-          marginToken={marginToken}
-          onMarginTokenChange={setMarginToken}
-          fundingOptions={fundingOptions}
-          fundingProblem={fundingProblem}
-          marginUsd={margin}
         />
       )}
 

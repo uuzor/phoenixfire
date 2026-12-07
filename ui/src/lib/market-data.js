@@ -20,6 +20,27 @@ const EXCHANGE_TTL = 5 * 60 * 1000;
 let marksCache = { at: 0, key: "", data: null };
 const MARKS_TTL = 15 * 1000;
 
+let collateralCache = { at: 0, data: null };
+const COLLATERAL_TTL = 60 * 60 * 1000;
+
+// Whitelisted spot collateral registry (symbol, venue asset index,
+// decimals), fetched live from Phoenix. Maps trader spotCollaterals entries
+// (keyed by asset index) back to symbols. Cached 1 hour; these change only
+// on venue listings.
+export const getCollateralAssets = createServerFn({ method: "GET" }).handler(async () => {
+  if (collateralCache.data && Date.now() - collateralCache.at < COLLATERAL_TTL) {
+    return collateralCache.data;
+  }
+  const res = await fetch(`${EXCHANGE_API}/v1/collateral/assets`);
+  if (!res.ok) throw new Error(`collateral assets HTTP ${res.status}`);
+  const json = await res.json();
+  const data = (json?.assets ?? [])
+    .filter((a) => a?.symbol)
+    .map((a) => ({ symbol: a.symbol, assetIndex: a.assetIndex, decimals: a.decimals }));
+  if (data.length) collateralCache = { at: Date.now(), data };
+  return collateralCache.data ?? [];
+});
+
 export const getExchangeMarkets = createServerFn({ method: "GET" }).handler(async () => {
   if (exchangeCache.data && Date.now() - exchangeCache.at < EXCHANGE_TTL) {
     return exchangeCache.data;
