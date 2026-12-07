@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import BrandMark from "@/components/layout/BrandMark";
 
-const LINKS = [{ label: "Portfolio", to: "/portfolio" }, { label: "Traders", to: "/traders" }];
+const LINKS = [{ label: "Trade", to: "/trade" }, { label: "Portfolio", to: "/portfolio" }, { label: "Traders", to: "/traders" }];
 
 export default function LandingNav() {
   return (
@@ -28,7 +28,7 @@ export default function LandingNav() {
           to="/trade"
           className="ml-auto inline-flex shrink-0 items-center rounded-full bg-white px-4 py-2 text-[12.5px] font-semibold text-black transition-colors hover:bg-white/90 sm:ml-3"
         >
-          Continue to app
+          Launch app
         </Link>
       </div>
     </header>

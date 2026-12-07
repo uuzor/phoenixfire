@@ -1,25 +1,35 @@
-import { Activity, Layers, Wallet, Zap } from "lucide-react";
+import { Activity, Eye, KeyRound, Layers, Search, Wallet } from "lucide-react";
 
 const FEATURES = [
   {
     Icon: Layers,
-    title: "Every Phoenix perp",
-    body: "The full live venue list — crypto, equities, FX and metals — each with its own price, funding and max leverage.",
+    title: "115+ live perps",
+    body: "The full venue list — crypto, equities, FX and metals — pulled from Phoenix at runtime, each with live marks, funding and leverage tiers.",
   },
   {
-    Icon: Zap,
-    title: "One-tap leverage",
-    body: "Slide from 1x to 50x. Presets apply instantly, so the ticket never makes you confirm twice.",
+    Icon: Wallet,
+    title: "Real deposits",
+    body: "Fund your trader account with 7 whitelisted collaterals — SOL, USDC, cbBTC, wETH and more — in one owner-signed transaction.",
+  },
+  {
+    Icon: KeyRound,
+    title: "Session automation",
+    body: "Delegate a scoped session key with a SOL fee float so trailing, iceberg and chase strategies run while your browser is closed.",
+  },
+  {
+    Icon: Search,
+    title: "Trader discovery",
+    body: "Rank the venue's traders on-chain — positions, trade history, realized PnL, funding — and learn from wallets that perform.",
+  },
+  {
+    Icon: Eye,
+    title: "Pre-sign review",
+    body: "Every order shows notional, margin, venue and builder fees before anything is signed. Minimums and balances are checked first.",
   },
   {
     Icon: Activity,
     title: "A book that moves",
-    body: "Eleven levels deep on each side, with a live tape of recent fills and spread at a glance.",
-  },
-  {
-    Icon: Wallet,
-    title: "Paper wallet, real flow",
-    body: "Long or short with market, limit and TP/SL orders, then track margin and fills in the portfolio.",
+    body: "Eleven levels deep on each side, with a live tape of recent fills, spread at a glance and TradingView-grade charts.",
   },
 ];
 
@@ -34,7 +44,7 @@ export default function FeatureGrid() {
           </h2>
         </div>
 
-        <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(({ Icon, title, body }) => (
             <div
               key={title}

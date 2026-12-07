@@ -3,16 +3,17 @@ import { ArrowRight } from "lucide-react";
 import BrandMark from "@/components/layout/BrandMark";
 import FeatureGrid from "@/components/landing/FeatureGrid";
 import Hero from "@/components/landing/Hero";
+import HowItWorks from "@/components/landing/HowItWorks";
 import LandingNav from "@/components/landing/LandingNav";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Stratium — Perpetual futures terminal" },
+      { title: "Stratium — Trade every Phoenix perp" },
       {
         name: "description",
         content:
-          "Stratium is a paper-trading terminal for perpetual futures: six markets, a live order book and one-tap leverage.",
+          "Stratium is a live Solana mainnet terminal for Phoenix perpetuals: 115+ crypto, equity, FX and metals markets, real deposits and session-key automation.",
       },
     ],
   }),
@@ -24,6 +25,7 @@ function LandingPage() {
     <div className="min-h-screen bg-[#0a0a0a] text-white">
       <LandingNav />
       <Hero />
+      <HowItWorks />
       <FeatureGrid />
 
       <section className="border-b border-white/[0.06]">
@@ -34,7 +36,8 @@ function LandingPage() {
                 Take your first position.
               </h2>
               <p className="mt-2 max-w-[46ch] text-[13.5px] leading-relaxed text-white/45">
-                Open the terminal, pick a market and place a paper trade in seconds.
+                Connect a wallet, fund your trader account, and place a live order in minutes.
+                Start small — minimums are about a dollar on most markets.
               </p>
             </div>
 
@@ -43,14 +46,14 @@ function LandingPage() {
                 to="/trade"
                 className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[12.5px] font-semibold text-black transition-colors hover:bg-white/90"
               >
-                Continue to app
+                Launch terminal
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                to="/pot"
+                to="/traders"
                 className="inline-flex items-center rounded-full border border-white/15 px-5 py-3 text-[12.5px] text-white/80 transition-colors hover:border-white/30 hover:text-white"
               >
-                See the pot
+                Explore traders
               </Link>
             </div>
           </div>
@@ -60,9 +63,9 @@ function LandingPage() {
       <footer className="mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-5 py-8 text-[11.5px] text-white/30 sm:flex-row sm:items-center sm:justify-between md:px-8">
         <div className="flex items-center gap-2">
           <BrandMark className="h-4 w-4" />
-          <span>Stratium</span>
+          <span>Stratium · built on Phoenix</span>
         </div>
-        <p>Demo markets and a paper wallet. No real funds are ever at risk.</p>
+        <p>Live on Solana mainnet. Perpetuals are risky — never trade more than you can afford to lose.</p>
       </footer>
     </div>
   );
