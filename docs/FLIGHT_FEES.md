@@ -26,14 +26,12 @@ withdraws them with the standard `withdraw_funds` instruction (wallet-signed).
 This is the only fee-claim path a builder operates:
 
 ```bash
-python3 tools/claim_flight_fees.py --dry-run --amount 1000 \
-    --global-vault <VAULT> --token-account <BUILDER_TOKEN_ACCT> \
-    --withdraw-queue <QUEUE_FROM_GLOBAL_CONFIG>
+npm run ops:claim-fees -- --keypair /opt/phoenixfire/keys/phoenix_trader.json --amount 1000 --dry-run
 ```
 
 `--dry-run` prints the instruction without submitting. Drop it to send (signed
-by the builder key in `keys/phoenix_trader.json` by default; override with
-`--builder-keypair`).
+by the builder key; the SDK resolves the vault, queue and token accounts
+itself — no explicit address flags needed).
 
 The offline encoding is covered by `tests/builder_offline.py`
 (`withdraw_funds` round-trip: 8-byte disc + 8-byte amount, builder signs,
@@ -50,8 +48,9 @@ so the two paths are never confused:
   account. **This is the fee claim.**
 - `claim_fees` — risk authority, global vault → destination. **Not ours.**
 
-`python3 tools/claim_flight_fees.py --claim-protocol-fees --dry-run ...`
-constructs (but cannot execute) the protocol path for inspection.
+`npm run ops:claim-fees -- --claim-protocol-fees --dry-run ...` refuses outright:
+constructing-but-not-executing the protocol path was the old footgun; the
+Node CLI fails closed instead.
 
 ## Operator checklist (T+1)
 

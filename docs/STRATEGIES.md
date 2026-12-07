@@ -118,6 +118,6 @@ Run `npm test` in `backend/` and `python3 tests/builder_offline.py`.
    rewrites `last_update_slot` (anchored to the live fork slot). This is test
    scaffolding, not a protocol step.
 3. **Flicker crank ownership (decided).** `ExecuteTWAPOrder` is permissionless;
-   we run our own scheduler (`tools/crank_twap.py`). See `docs/FLIGHT_FEES.md`
-   for the T+1 fee runbook (`tools/claim_flight_fees.py`).
+   we run our own scheduler (`npm run ops:crank-twap`). See `docs/FLIGHT_FEES.md`
+   for the T+1 fee runbook (`npm run ops:claim-fees`).
 4. **Post-only earns no builder fee.** Iceberg/chase stay post-only for now.

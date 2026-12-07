@@ -66,22 +66,27 @@ UI server code; the browser never holds the token.
 Install from `tools/crontab.example` (`crontab -e` on the ops host). Keep
 `MAILTO` valid — cron mail is the paging path when no webhook is set.
 
-- **Watchdog** (`tools/watchdog.py`, stdlib only): every 5 minutes.
+- **Watchdog** (`backend/src/ops/watchdog.ts`, zero-dep Node; run with
+  `npm run ops:watchdog -- <flags>` locally or `node dist/src/ops/watchdog.js`
+  on the host after `npm run build`): every 5 minutes.
 - **TWAP crank**: one line per live schedule with `--once`, every minute —
-  cron is the scheduler, no daemon. Transfer/order JSON snapshots come from
-  the original `PlaceTWAPOrder` construction (same meta shape
-  `phoenix_ix_builder` emits); store under `ops/`, `0600`. `ExecuteTWAPOrder`
-  is permissionless, so the crank key (`phoenix_crank`) only pays fees.
+  cron is the scheduler, no daemon (`npm run ops:crank-twap -- …` locally,
+  `node dist/src/ops/crank-twap.js` on the host). Transfer/order JSON
+  snapshots come from the original `PlaceTWAPOrder` construction (same
+  `{"pubkey","is_signer","is_writable"}` meta shape, unchanged from the
+  Python era); store under `ops/`, `0600`. `ExecuteTWAPOrder`
+  is permissionless, so the crank key only pays fees.
   Remove the line when the schedule's account closes (the script exits 0
   with "schedule complete", which also tells you).
-- **T+1 fee claim**: daily `claim_flight_fees.py` **withdraw path** with
-  explicit `--global-vault/--token-account/--withdraw-queue`. Never
-  `--claim-protocol-fees` (risk-authority path, not ours). Dry-run first
-  whenever args change; full checklist in `docs/FLIGHT_FEES.md`.
+- **T+1 fee claim**: daily `ops:claim-fees` **withdraw path**
+  (`--keypair` builder key, `--amount` base units; the SDK resolves the
+  vault/queue/token accounts itself — no explicit address flags needed).
+  Never `--claim-protocol-fees` (risk-authority path, not ours — refused).
+  Dry-run first whenever args change; full checklist in `docs/FLIGHT_FEES.md`.
 
 ## 4. Watchdog alerts
 
-`tools/watchdog.py --help` lists thresholds. It checks, in order:
+`npm run ops:watchdog -- --help` lists thresholds. It checks, in order:
 
 1. `/health` reachable → session fee float ≥ `--min-balance` lamports
    (default 50M, mirrors the service boot warning); optional
@@ -98,8 +103,8 @@ Install from `tools/crontab.example` (`crontab -e` on the ops host). Keep
 Exit codes: `0` healthy, `1` alert (printed for the cron mail), `2`
 usage/config. `--json` prints the machine-readable report; `--webhook URL`
 (or `WATCHDOG_WEBHOOK_URL`) POSTs it as generic JSON — point it at a relay
-that speaks your pager's format (Slack/PagerDuty). `python3
-tools/watchdog.py --self-test` runs the offline unit checks (9, no network).
+that speaks your pager's format (Slack/PagerDuty). `npm test` in `backend/`
+covers the watchdog's offline unit checks (9, no network).
 
 ## 5. Rotation runbook
 

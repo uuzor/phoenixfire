@@ -10,6 +10,7 @@ History is preserved via `git mv` — use `git log --follow` to trace a file.
 | `phoenix_adapter/` | Rust `Action` → `NativeIx` mapping | `backend/src/adapter.ts`. Still compiled as a dependency of `tools/phoenix_ix_builder` — do not delete |
 | `research/` | Early exploration (Jupiter venue) | Locked decisions in `Analysis.md`; Phoenix-only since |
 | `analysis/` | Ad-hoc RPC/probe scripts | `tests/phoenix_fork.py` harness + `docs/` runbooks |
+| `ops-python/` | Python ops CLIs (watchdog, TWAP crank, fee claim) | `backend/src/ops/*.ts` (`npm run ops:<name>`); same flags, zero new deps |
 
 ## Still live at the top level (do NOT archive)
 

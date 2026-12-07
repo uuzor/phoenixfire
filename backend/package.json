@@ -10,7 +10,10 @@
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
     "clean": "rm -rf dist",
     "service": "npm run build && node dist/src/signer/main.js",
-    "service:fork": "RPC_URL=http://127.0.0.1:8899 SIGNER_ALLOW_FORK=1 node dist/src/signer/main.js"
+    "service:fork": "RPC_URL=http://127.0.0.1:8899 SIGNER_ALLOW_FORK=1 node dist/src/signer/main.js",
+    "ops:watchdog": "npm run build && node dist/src/ops/watchdog.js",
+    "ops:crank-twap": "npm run build && node dist/src/ops/crank-twap.js",
+    "ops:claim-fees": "npm run build && node dist/src/ops/claim-fees.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

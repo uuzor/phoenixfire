@@ -36,7 +36,7 @@ Key venue facts this plan rests on (docs.phoenix.trade/api):
 5. **New safety guard (small build)**: halt intent execution and the TWAP
    crank when the venue isn't `active` — read the `exchange` WS channel (or
    REST exchange snapshot) in the signer before sending, and add the same
-   check to `tools/watchdog.py`. Fork never exercises this; it is mainnet-only.
+   check to the watchdog. Fork never exercises this; it is mainnet-only.
 6. **Smoke on mainnet, tiny size**: market open → stop + TP place → ratchet →
    cancel; one TWAP `--once` crank on a dust schedule; next-day
    `withdraw_funds` dry-run then real, per `docs/FLIGHT_FEES.md`.
@@ -92,10 +92,10 @@ in the URL (sig is public on-chain data).
 
 ### M2c — Alert while away (server-side, cron-shaped like the watchdog)
 
-- New `tools/follow_watch.py` (stdlib + repo venv like the other tools):
+- New `backend/src/ops/follow-watch.ts` (zero-dep Node like the other ops):
   polls REST `trades_v2`/trader-state for the watchlist on a 1–5 min cron,
   diffs against a local cursor file (`ops/follow-cursors.json`), and emits
-  the same webhook JSON shape as `tools/watchdog.py` on new trades.
+  the same webhook JSON shape as the watchdog on new trades.
 - Reuses the webhook/`MAILTO` path from `tools/crontab.example` — one new
   cron line, no new infra.
 
