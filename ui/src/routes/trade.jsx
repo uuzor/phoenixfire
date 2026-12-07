@@ -80,7 +80,7 @@ function TradeContent({ orders, setOrders, mobileView }) {
       <div className={ready ? "contents" : "hidden"}>
         <div className={TRADE_GRID_CLASSES}>
           <div className={`${showCharts ? "block" : "hidden lg:block"}`}>
-            <ChartPanel onLive={() => markLive("chart")} />
+            <ChartPanel onLive={() => markLive("chart")} orders={orders} legs={portfolio.legs} />
           </div>
           <div className={showCharts ? "block" : "hidden lg:block"}>
             <OrderBook onLive={() => markLive("book")} />

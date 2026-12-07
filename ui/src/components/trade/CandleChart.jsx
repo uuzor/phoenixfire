@@ -1,6 +1,14 @@
 import { fmtNum, fmtTime } from "@/data/demo";
 
-export default function CandleChart({ candles, dp = 0 }) {
+const toMs = (t) => {
+  const n = Number(t);
+  if (!Number.isFinite(n)) return 0;
+  return n < 1e12 ? n * 1000 : n; // Phoenix feeds seconds; session records ms
+};
+
+const clampY = (y) => Math.min(394, Math.max(6, y));
+
+export default function CandleChart({ candles, dp = 0, markers = [], levels = [] }) {
   const highs = candles.map((c) => c.h);
   const lows = candles.map((c) => c.l);
   const max = Math.max(...highs);
@@ -95,6 +103,65 @@ export default function CandleChart({ candles, dp = 0 }) {
               strokeDasharray="4 4"
               vectorEffect="non-scaling-stroke"
             />
+
+            {levels.map((lv, i) => {
+              const y = clampY(yOf(lv.price));
+              return (
+                <g key={`lv-${i}`}>
+                  <line
+                    x1="0"
+                    x2="1000"
+                    y1={y}
+                    y2={y}
+                    stroke={lv.color}
+                    strokeOpacity="0.75"
+                    strokeDasharray="6 4"
+                    strokeWidth="1.2"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <text
+                    x={996}
+                    y={y - 5}
+                    textAnchor="end"
+                    fontSize="11"
+                    fill={lv.color}
+                    stroke="#0c0c0c"
+                    strokeWidth={3}
+                    paintOrder="stroke"
+                  >
+                    {lv.label}
+                  </text>
+                </g>
+              );
+            })}
+
+            {markers.map((mk, i) => {
+              // Nearest candle by time; clamp to the visible range.
+              let bi = 0;
+              let best = Infinity;
+              const mt = toMs(mk.t);
+              candles.forEach((c, ci) => {
+                const d = Math.abs(toMs(c.t) - mt);
+                if (d < best) {
+                  best = d;
+                  bi = ci;
+                }
+              });
+              const x = bi * step + step / 2;
+              const y = clampY(yOf(mk.price));
+              const up = mk.side === "long";
+              const fill = up ? "#00c087" : "#ff4d4d";
+              const pts = up
+                ? `${x},${y - 6} ${x - 5},${y + 4} ${x + 5},${y + 4}`
+                : `${x},${y + 6} ${x - 5},${y - 4} ${x + 5},${y - 4}`;
+              return (
+                <g key={`mk-${i}`}>
+                  <circle cx={x} cy={y} r={2.2} fill={fill} stroke="#0c0c0c" strokeWidth={1} />
+                  <polygon points={pts} fill={fill} stroke="#0c0c0c" strokeWidth={0.8} />
+                  <title>{mk.label}</title>
+                </g>
+              );
+            })}
           </svg>
         </div>
 

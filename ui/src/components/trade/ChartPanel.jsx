@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Crosshair, Eraser, LineChart, Magnet, Maximize2, PenLine, Ruler } from "lucide-react";
 import CandleChart from "@/components/trade/CandleChart";
 import { useMarket } from "@/components/market/MarketContext";
-import { TIMEFRAMES, candlesFor } from "@/data/demo";
+import { TIMEFRAMES, candlesFor, fmtNum } from "@/data/demo";
 import { useLiveCandles } from "@/lib/useLive";
 
 const RANGES = ["1D", "7D", "30D", "All"];
@@ -16,7 +16,7 @@ const TOOLS = [
   { Icon: Eraser, label: "Clear drawings" },
 ];
 
-export default function ChartPanel({ onLive = null }) {
+export default function ChartPanel({ onLive = null, orders = [], legs = [] }) {
   const { market } = useMarket();
   const [timeframe, setTimeframe] = useState("15m");
   const [range, setRange] = useState("All");
@@ -30,6 +30,33 @@ export default function ChartPanel({ onLive = null }) {
   const all = live && liveCandles?.length ? liveCandles : candlesFor(timeframe, market);
   const slice = RANGE_SLICE[range] ?? 1;
   const candles = all.slice(Math.floor(all.length * (1 - slice)));
+
+  // Own session fills as tags, own conditional legs as SL/TP lines. Times are
+  // mixed units (feed seconds vs Date.now() ms) — CandleChart normalizes.
+  const markers = useMemo(
+    () =>
+      (orders ?? [])
+        .filter((o) => o?.symbol === market.symbol && Number(o?.price) > 0 && Number(o?.ts) > 0)
+        .map((o) => ({
+          t: o.ts,
+          price: Number(o.price),
+          side: o.side,
+          label: `${o.side === "long" ? "Long" : "Short"} ${o.strategy ?? o.type} @ ${o.price}${o.sig ? ` · ${o.sig.slice(0, 6)}…` : ""}`,
+        })),
+    [orders, market.symbol],
+  );
+  const levels = useMemo(
+    () =>
+      (legs ?? [])
+        .filter((l) => Number(l?.assetId) === market.assetId)
+        .map((l) => ({
+          price: Number(l.triggerUsd),
+          label: `${l.kind === "stop" ? "SL" : "TP"} ${fmtNum(Number(l.triggerUsd), market.dp ?? 2)}`,
+          color: l.kind === "stop" ? "#ff4d4d" : "#00c087",
+        }))
+        .filter((l) => Number.isFinite(l.price) && l.price > 0),
+    [legs, market.assetId, market.dp],
+  );
 
   return (
     <section className="flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c]">
@@ -84,7 +111,7 @@ export default function ChartPanel({ onLive = null }) {
         </div>
 
         <div className="h-[320px] min-w-0 flex-1 px-1 pt-2 md:h-[400px]">
-          <CandleChart candles={candles} dp={market.dp} />
+          <CandleChart candles={candles} dp={market.dp} markers={markers} levels={levels} />
         </div>
       </div>
 
@@ -102,6 +129,13 @@ export default function ChartPanel({ onLive = null }) {
           </button>
         ))}
         <span className="tnum ml-auto text-[10.5px] text-white/30">
+          {levels.length > 0 && (
+            <span className="mr-2">
+              {levels.some((l) => l.label.startsWith("SL")) && <span className="mr-1.5 text-[#ff4d4d]/80">- - SL</span>}
+              {levels.some((l) => l.label.startsWith("TP")) && <span className="mr-1.5 text-[#00c087]/80">- - TP</span>}
+            </span>
+          )}
+          {markers.length > 0 && <span className="mr-2 text-white/40">◆ {markers.length} fill{markers.length === 1 ? "" : "s"}</span>}
           {market.symbol} · Perpetual
         </span>
       </div>
