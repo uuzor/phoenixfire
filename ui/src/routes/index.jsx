@@ -5,6 +5,7 @@ import FeatureGrid from "@/components/landing/FeatureGrid";
 import Hero from "@/components/landing/Hero";
 import HowItWorks from "@/components/landing/HowItWorks";
 import LandingNav from "@/components/landing/LandingNav";
+import StrategiesShowcase from "@/components/landing/StrategiesShowcase";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -25,6 +26,7 @@ function LandingPage() {
     <div className="min-h-screen bg-[#0a0a0a] text-white">
       <LandingNav />
       <Hero />
+      <StrategiesShowcase />
       <HowItWorks />
       <FeatureGrid />
 

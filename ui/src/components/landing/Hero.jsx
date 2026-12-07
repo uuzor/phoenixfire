@@ -34,6 +34,17 @@ export default function Hero() {
                 once; it executes for days.
               </p>
 
+              <div className="flex flex-wrap gap-1.5" aria-label="Asset classes">
+                {["Crypto", "Equities", "FX", "Metals"].map((c) => (
+                  <span
+                    key={c}
+                    className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[10px] uppercase tracking-[0.12em] text-white/45"
+                  >
+                    {c}
+                  </span>
+                ))}
+              </div>
+
               <div className="flex flex-wrap items-center gap-3">
                 <Link
                   to="/trade"
