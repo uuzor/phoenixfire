@@ -19,7 +19,7 @@ Stratium (phoenixfire) is a working perpetuals trading terminal built on the Pho
 ## What you can do
 
 - **Trade 100+ Phoenix perps** — the full live venue list (crypto, equities, FX, metals: SOL, BTC, ETH, XRP, NVDA, GOLD, EURUSD and more), fetched from the venue at runtime — market, limit (maker/taker), stop, take-profit, trailing, iceberg and chase orders, with leverage, reduce-only, and a pre-sign review card showing notional, margin, venue fee and builder fee before anything is signed.
-- **Choose SOL or USDC to trade with** — the ticket has a trade-token picker up front; the app checks your combined trader + wallet balance against the required margin and refuses to build the preview until it covers.
+- **Choose SOL or USDC to trade with** — the ticket has a trade-token picker up front; only collateral already inside the trader account counts, and the app blocks the preview until it covers the margin, with a one-tap deposit button when it doesn't.
 - **Deposit 7 whitelisted Phoenix collaterals** — SOL, USDC, cbBTC, wETH, hSOL, wHYPE and JitoSOL, with official venue icons, live wallet balances, per-trader caps, and owner-signed single-transaction deposits.
 - **Delegate to a session key** — authorize a scoped session (stop-loss + position authority, expiry, action budget) with a small SOL fee float attached atomically, so automated strategies can run while your browser is closed. Your keys never leave your wallet.
 - **Discover traders** — a ranked on-chain leaderboard with per-trader pages: open positions, trade history, realized-PnL sparkline, funding and liquidations, backed by a cached server aggregator plus live chain scans.

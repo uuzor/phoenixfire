@@ -7,6 +7,7 @@ import { fmtNum } from "@/data/demo";
 import { MARKETS, dpForPrice, marketBySymbol } from "@/lib/markets";
 import { useMarket } from "@/components/market/MarketContext";
 import MarketSelector from "@/components/market/MarketSelector";
+import DepositModal from "@/components/shared/DepositModal";
 import TokenIcon from "@/components/shared/TokenIcon";
 import LeveragePicker from "@/components/trade/order/LeveragePicker";
 import MarginModeControl from "@/components/trade/order/MarginModeControl";
@@ -300,31 +301,32 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     return rows;
   }
 
-  // Token gate, checked BEFORE the main preview builds: the user must hold
-  // the required margin in the chosen token across trader account + wallet.
-  // Trader spot balances come from the chain (spotCollaterals mapped through
-  // the live collateral registry); wallet balances from useCollateralBalances.
-  // Reduce-only exits need no new margin and skip the gate.
+  // Token gate, checked BEFORE the main preview builds. Only TRADER-account
+  // collateral counts as margin — wallet funds cannot back a position until
+  // deposited (counting the wallet is exactly what let a doomed $0.70 order
+  // through to an on-chain MarginInsufficient, 0x5001). Trader spot balances
+  // come from the chain (spotCollaterals via the live collateral registry);
+  // wallet balances are shown for context only. Reduce-only exits need no
+  // new margin and skip the gate.
   const portfolio = usePortfolio();
+  const [depositOpen, setDepositOpen] = useState(false);
   const { balances: walletBalances, loading: balancesLoading } = useCollateralBalances(connected);
   const tradeTokenMeta = COLLATERAL.find((c) => c.symbol === tradeToken) ?? { decimals: tradeToken === "SOL" ? 9 : 6 };
   const tokenNeed = tradeToken === "SOL" ? (solMark > 0 ? margin / solMark : null) : margin;
-  const tokenHave = (() => {
-    if (!connected) return null;
-    const raw = portfolio.data?.spotBalances?.[tradeToken];
-    const traderHave = typeof raw === "number" ? raw / 10 ** tradeTokenMeta.decimals : (portfolio.loading ? null : 0);
-    const wb = walletBalances?.[tradeToken];
-    const walletHave = wb ? baseUnitsToUi(wb.raw ?? 0n, wb.decimals ?? tradeTokenMeta.decimals) : (balancesLoading ? null : 0);
-    if (traderHave == null || walletHave == null) return null;
-    return traderHave + walletHave;
-  })();
+  const traderRaw = portfolio.data?.spotBalances?.[tradeToken];
+  const traderHave = typeof traderRaw === "number" ? traderRaw / 10 ** tradeTokenMeta.decimals : (portfolio.loading ? null : 0);
+  const walletRaw = walletBalances?.[tradeToken];
+  const walletHave = walletRaw ? baseUnitsToUi(walletRaw.raw ?? 0n, walletRaw.decimals ?? tradeTokenMeta.decimals) : (balancesLoading ? null : 0);
 
   function tokenGate() {
     if (reduceOnly) return null;
     if (!(tokenNeed > 0)) return null;
-    if (tokenHave == null) return "Reading on-chain balances — try again in a moment.";
-    if (tokenHave < tokenNeed) {
-      return `Insufficient ${tradeToken}: have ${fmtNum(tokenHave, 4)}, need ~${fmtNum(tokenNeed, 4)} for margin.`;
+    if (traderHave == null) return "Reading on-chain balances — try again in a moment.";
+    if (traderHave < tokenNeed) {
+      const walletNote = walletHave != null && walletHave >= tokenNeed
+        ? ` Your wallet holds ${fmtNum(walletHave, 4)} ${tradeToken} — deposit it to trade.`
+        : "";
+      return `Insufficient ${tradeToken} in your trader account: have ${fmtNum(traderHave, 4)}, need ~${fmtNum(tokenNeed, 4)}.${walletNote}`;
     }
     return null;
   }
@@ -465,11 +467,20 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
           })}
         </div>
         <p className="tnum mt-1 text-[10.5px] text-white/35">
-          {tokenHave == null
-            ? "Checking balances…"
-            : <>Balance {fmtNum(tokenHave, 4)} {tradeToken} · need ~{fmtNum(tokenNeed ?? 0, 4)} for margin</>}
+          {traderHave == null
+            ? "Checking trader balance…"
+            : <>Trader {fmtNum(traderHave, 4)} · Wallet {walletHave == null ? "…" : fmtNum(walletHave, 4)} {tradeToken} · need ~{fmtNum(tokenNeed ?? 0, 4)}</>}
           {reduceOnly && " · reduce-only skips this check"}
         </p>
+        {connected && traderHave != null && tokenNeed > 0 && traderHave < tokenNeed && !reduceOnly && (
+          <button
+            type="button"
+            onClick={() => setDepositOpen(true)}
+            className="mt-1.5 w-full rounded-lg border border-white/15 py-1.5 text-[11px] font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white"
+          >
+            Deposit {tradeToken} to trader account
+          </button>
+        )}
       </div>
 
       {type === "limit" && (
@@ -606,6 +617,11 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       )}
 
       <MarketSelector open={marketOpen} onOpenChange={setMarketOpen} />
+      <DepositModal
+        open={depositOpen}
+        onOpenChange={setDepositOpen}
+        onDone={() => portfolio.refetch?.()}
+      />
     </section>
   );
 }
