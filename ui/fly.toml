@@ -1,0 +1,25 @@
+# change to your Fly org/region as needed
+app = "stratium-perps"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+  # VITE_* bake into the bundle; pass real values at deploy time:
+  # fly deploy --build-arg VITE_SOLANA_RPC_URL=... --build-arg VITE_SESSION_PUBKEY=...
+  [build.args]
+    VITE_SOLANA_RPC_URL = "https://api.mainnet-beta.solana.com"
+    VITE_SESSION_PUBKEY = ""
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_start_machines = true
+  auto_stop_machines = "suspend"
+  min_machines_running = 0
+
+[env]
+  PORT = "3000"
+  # Signer base URL. Same-org private networking also works:
+  # http://stratium-signer.internal:8787 (no secret needed for the URL itself;
+  # the bearer token below authenticates every non-health route).
+  SIGNER_API_URL = "https://stratium-signer.fly.dev"

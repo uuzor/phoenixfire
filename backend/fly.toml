@@ -1,0 +1,19 @@
+# change to your Fly org/region as needed
+app = "stratium-signer"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# Public HTTPS, exactly like the systemd/Caddy layout: every route except
+# /health requires the bearer token (see backend/src/signer/service.ts).
+# The UI reaches this over the public URL; Fly private .internal also works.
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_start_machines = true
+  auto_stop_machines = false
+  min_machines_running = 1
+
+[env]
+  SIGNER_PORT = "8787"
