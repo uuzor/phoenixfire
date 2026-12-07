@@ -1,36 +1,57 @@
-import { account, fmtNum } from "@/data/demo";
+import { fmtNum } from "@/data/demo";
+import { LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
 
-const ROWS = [
-  { label: "Account equity", value: account.equity },
-  { label: "Available balance", value: account.available },
-  { label: "Margin in use", value: account.marginUsed },
-  { label: "Net P&L", value: account.pnl, negative: true },
-];
+// Real account money: trader collateral (position-backed) + wallet SOL
+// (fee-paying). No invented equity or P&L — those need entry prices the
+// chain does not store.
+export default function AccountSummaryCard({ portfolio, solMark, buyingPowerUsd }) {
+  let body;
+  if (!portfolio.connected) {
+    body = (
+      <p className="mt-4 text-[12px] leading-relaxed text-white/40">
+        Connect Solflare to read your on-chain trader account.
+      </p>
+    );
+  } else if (!portfolio.exists) {
+    body = (
+      <p className="mt-4 text-[12px] leading-relaxed text-white/40">
+        No Phoenix trader account for this wallet yet. Your first order
+        creates it — keep SOL in your wallet for fees in the meantime.
+      </p>
+    );
+  } else {
+    const d = portfolio.data ?? {};
+    const collateralSol = (d.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
+    const walletSol = (d.walletLamports ?? 0) / LAMPORTS_PER_SOL;
+    const rows = [
+      ["Trader collateral", `${fmtNum(collateralSol, 4)} SOL`, `$${fmtNum(collateralSol * solMark)}`],
+      ["Wallet SOL", `${fmtNum(walletSol, 4)} SOL`, `$${fmtNum(walletSol * solMark)}`],
+      ["Est. buying power", `$${fmtNum(buyingPowerUsd)}`, "collateral × max leverage"],
+    ];
+    body = (
+      <div className="mt-4 space-y-3">
+        {rows.map(([label, value, sub]) => (
+          <div key={label} className="flex items-baseline justify-between gap-4">
+            <span className="text-[11.5px] text-white/35">{label}</span>
+            <span className="text-right">
+              <span className="tnum block text-[13px] text-white/85">{value}</span>
+              <span className="tnum block text-[10.5px] text-white/35">{sub}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
-export default function AccountSummaryCard() {
   return (
-    <section className="rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-4">
+    <section className="min-w-0 rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-[12.5px] text-white/55">Account summary</h2>
         <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] text-white/50">
           Perps
         </span>
       </div>
-
-      <div className="mt-4 space-y-3">
-        {ROWS.map((row) => (
-          <div key={row.label} className="flex items-baseline justify-between gap-4">
-            <span className="text-[11.5px] text-white/35">{row.label}</span>
-            <span
-              className={`tnum text-[13px] ${
-                row.negative ? "text-[#ff6b6b]" : "text-white/85"
-              }`}
-            >
-              {row.value < 0 ? "-" : ""}${fmtNum(Math.abs(row.value))}
-            </span>
-          </div>
-        ))}
-      </div>
+      {body}
     </section>
   );
 }

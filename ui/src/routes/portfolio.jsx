@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { toast } from "sonner";
 import AppShell from "@/components/layout/AppShell";
 import AccountSummaryCard from "@/components/portfolio/AccountSummaryCard";
 import AccountValueCard from "@/components/portfolio/AccountValueCard";
-import VolumeAndFeesCards from "@/components/portfolio/VolumeAndFeesCards";
+import PositionsAndFeesCards from "@/components/portfolio/PositionsAndFeesCards";
 import BottomPanel from "@/components/shared/BottomPanel";
+import { useMarket } from "@/components/market/MarketContext";
+import { usePortfolio, LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import { MARKETS } from "@/lib/markets";
 
 export const Route = createFileRoute("/portfolio")({
   head: () => ({
@@ -12,7 +14,7 @@ export const Route = createFileRoute("/portfolio")({
       { title: "Portfolio · Stratium" },
       {
         name: "description",
-        content: "Your paper wallet: account equity, margin, volume and P&L over time.",
+        content: "Your Phoenix perpetuals account: collateral, positions, fees.",
       },
     ],
   }),
@@ -20,29 +22,32 @@ export const Route = createFileRoute("/portfolio")({
 });
 
 function PortfolioPage() {
+  const { marks } = useMarket();
+  const portfolio = usePortfolio();
+  const solEntry = MARKETS.find((m) => m.base === "SOL");
+  const solMark = marks?.SOL?.price ?? solEntry?.fallbackPrice ?? 0;
+  const collateralSol = (portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
+  const buyingPowerUsd = collateralSol * solMark * (solEntry?.maxLeverage ?? 20);
+
   return (
     <AppShell>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-[1.75rem]">
           Portfolio
         </h1>
-        <button
-          type="button"
-          onClick={() => toast("Paper wallet", { description: "Deposits are disabled in this demo." })}
-          className="rounded-full bg-white px-4 py-2 text-[12.5px] font-medium text-black transition-colors hover:bg-white/90"
-        >
-          Deposit
-        </button>
+        <p className="text-[11px] text-white/35">
+          Live on-chain state · {portfolio.connected ? (portfolio.exists ? "trader account found" : "no trader account yet") : "wallet not connected"}
+        </p>
       </div>
 
-      <div className="mt-4 grid gap-3 lg:grid-cols-3">
-        <VolumeAndFeesCards />
-        <AccountSummaryCard />
-        <AccountValueCard />
+      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <AccountSummaryCard portfolio={portfolio} solMark={solMark} buyingPowerUsd={buyingPowerUsd} />
+        <AccountValueCard portfolio={portfolio} solMark={solMark} />
+        <PositionsAndFeesCards portfolio={portfolio} marks={marks} />
       </div>
 
       <div className="mt-3">
-        <BottomPanel exportable />
+        <BottomPanel portfolio={portfolio} marks={marks} buyingPowerUsd={buyingPowerUsd} solMark={solMark} />
       </div>
     </AppShell>
   );
