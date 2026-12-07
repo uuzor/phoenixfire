@@ -11,7 +11,7 @@ export default function FeeBadge({ feeKind, wrapped, notional }) {
   const info = feeInfo(feeKind);
   const builderFee = feeKind === "none" ? 0 : (Number(notional) || 0) * (BUILDER_FEE_BPS / 10_000);
   return (
-    <div className="space-y-1 rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5 text-[11px]">
+    <div className="space-y-0.5 rounded-lg border border-white/[0.07] bg-white/[0.02] p-2 text-[10.5px]">
       <div className="flex items-center justify-between">
         <span className="text-white/35">{info.label}</span>
         <span className="tnum text-white/80">
@@ -24,7 +24,7 @@ export default function FeeBadge({ feeKind, wrapped, notional }) {
           {wrapped ? "Flight-wrapped" : "Native (unwrapped)"}
         </span>
       </div>
-      <p className="text-[10.5px] leading-relaxed text-white/30">{info.detail}</p>
+      <p className="text-[10px] leading-relaxed text-white/30">{info.detail}</p>
     </div>
   );
 }

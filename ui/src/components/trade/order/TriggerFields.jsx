@@ -39,7 +39,7 @@ export default function TriggerFields({ kind, side, mark, trigger, onTrigger }) 
           value={trigger}
           onChange={(event) => onTrigger(event.target.value)}
           placeholder="Not set"
-          className={`tnum w-full rounded-lg border bg-white/[0.03] py-2 pl-3 pr-14 text-[12.5px] text-white outline-none transition-colors placeholder:text-white/25 ${
+          className={`tnum w-full rounded-lg border bg-white/[0.03] py-1.5 pl-3 pr-14 text-[12.5px] text-white outline-none transition-colors placeholder:text-white/25 ${
             problem ? "border-[#ff4d4d]/50" : "border-white/10 focus:border-white/25"
           }`}
         />

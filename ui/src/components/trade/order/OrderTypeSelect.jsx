@@ -139,12 +139,6 @@ export default function OrderTypeSelect({ value, onChange }) {
           </>
         )}
       </div>
-      <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/35">
-        {meta.hint}
-        {meta.needsSession && (
-          <span className="text-[#e2b33c]"> Session key required.</span>
-        )}
-      </p>
     </div>
   );
 }

@@ -342,7 +342,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
         : `Place ${isLong ? "long" : "short"} ${meta.label.toLowerCase()} order`;
 
   return (
-    <section className="flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-3">
+    <section className="flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-2.5">
       <div className="flex items-center justify-between pb-2.5">
         <span className="text-[12px] font-medium">{market.symbol.replace("-PERP", "")}</span>
         <span className={`tnum text-[12px] ${market.live === false ? "text-white/40" : ""}`}>
@@ -353,17 +353,17 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
 
       <OrderSideSwitch value={side} onChange={setSide} />
 
-      <div className="mt-2.5">
+      <div className="mt-2">
         <OrderTypeSelect value={type} onChange={setType} />
       </div>
 
-      <div className="mt-2.5 flex items-center gap-1.5">
+      <div className="mt-2 flex items-center gap-1.5">
         <LeveragePicker value={activeLeverage} onChange={setLeverage} maxLeverage={market.maxLeverage} />
         <MarginModeControl value={marginMode} onChange={setMarginMode} />
       </div>
 
       {type === "limit" && (
-        <div className="mt-2.5">
+        <div className="mt-2">
           <div className="flex items-center justify-between">
             <label className="text-[11px] text-white/40" htmlFor="limit-price">Limit price</label>
             <button type="button" onClick={() => setLimitDraft(String(market.markPrice))} className="text-[10.5px] text-white/40 hover:text-white/70">
@@ -373,11 +373,11 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
           <div className="relative mt-1">
             <input id="limit-price" inputMode="decimal" value={limitPrice}
               onChange={(event) => setLimitDraft(event.target.value)}
-              className="tnum w-full rounded-lg border border-white/10 bg-white/[0.03] py-2 pl-3 pr-14 text-[12.5px] text-white outline-none focus:border-white/25" />
+              className="tnum w-full rounded-lg border border-white/10 bg-white/[0.03] py-1.5 pl-3 pr-14 text-[12.5px] text-white outline-none focus:border-white/25" />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] text-white/35">USDC</span>
           </div>
           <button type="button" onClick={() => setPostOnly(!postOnly)}
-            className={`mt-2 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${postOnly ? "border-[#00c087]/40 bg-[#00c087]/10 text-[#00c087]" : "border-white/10 text-white/45 hover:border-white/25"}`}>
+            className={`mt-2 flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] ${postOnly ? "border-[#00c087]/40 bg-[#00c087]/10 text-[#00c087]" : "border-white/10 text-white/45 hover:border-white/25"}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${postOnly ? "bg-[#00c087]" : "bg-white/20"}`} />
             Post-only (native, no builder fee)
           </button>
@@ -385,25 +385,25 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       )}
 
       {(type === "stop" || type === "take-profit") && (
-        <div className="mt-2.5">
+        <div className="mt-2">
           <TriggerFields kind={type} side={side} mark={market.markPrice} trigger={trigger} onTrigger={setTrigger} />
         </div>
       )}
 
       {type !== "trailing" && type !== "iceberg" && type !== "chase" && (
-        <div className="mt-2.5">
-          <div className="flex items-center justify-between text-[11px]">
+        <div className="mt-2">
+          <div className="flex items-center justify-between text-[10.5px]">
             <span className="text-white/35">Est. buying power</span>
             <span className="tnum text-white/70">{fmtNum(buyingPowerUsd)} USDC</span>
           </div>
-          <div className="mt-2.5">
+          <div className="mt-2">
             <SizeField value={size} onChange={setSize} max={Math.floor(buyingPowerUsd)} price={price} market={market} />
           </div>
         </div>
       )}
 
       {type === "trailing" && (
-        <div className="mt-2.5 space-y-2.5">
+        <div className="mt-2 space-y-2">
           <TrailingFields mode={trailMode} onMode={setTrailMode} distanceBps={trailDistBps}
             onDistanceBps={setTrailDistBps} activation={trailActivation} onActivation={setTrailActivation}
             session={session} onAuthorize={authorizeSession} authorizing={phase === "signing"} authError={status && !status.ok ? status.message : null} />
@@ -412,7 +412,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       )}
 
       {type === "iceberg" && (
-        <div className="mt-2.5">
+        <div className="mt-2">
           <IcebergFields total={iceTotal} onTotal={setIceTotal} slice={iceSlice} onSlice={setIceSlice}
             limitPrice={iceLimit} onLimitPrice={setIceLimit} mark={market.markPrice}
             session={session} onAuthorize={authorizeSession} authorizing={phase === "signing"} authError={status && !status.ok ? status.message : null} />
@@ -420,7 +420,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       )}
 
       {type === "chase" && (
-        <div className="mt-2.5 space-y-2.5">
+        <div className="mt-2 space-y-2">
           <ChaseFields maxDistanceBps={chaseMax} onMaxDistanceBps={setChaseMax} stepBps={chaseStep}
             onStepBps={setChaseStep} session={session} onAuthorize={authorizeSession}
             authorizing={phase === "signing"} authError={status && !status.ok ? status.message : null} />
@@ -429,15 +429,15 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       )}
 
       {(type === "market" || type === "limit") && (
-        <div className="mt-3 flex gap-1.5">
+        <div className="mt-2 flex gap-1.5">
           <button type="button" onClick={() => setReduceOnly(!reduceOnly)}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${reduceOnly ? "border-[#00c087]/40 bg-[#00c087]/10 text-[#00c087]" : "border-white/10 text-white/45 hover:border-white/25"}`}>
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] ${reduceOnly ? "border-[#00c087]/40 bg-[#00c087]/10 text-[#00c087]" : "border-white/10 text-white/45 hover:border-white/25"}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${reduceOnly ? "bg-[#00c087]" : "bg-white/20"}`} />
             Reduce only
           </button>
           {type === "limit" && (
             <button type="button" onClick={() => setTpSl(!tpSl)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${tpSl ? "border-[#00c087]/40 bg-[#00c087]/10 text-[#00c087]" : "border-white/10 text-white/45 hover:border-white/25"}`}>
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] ${tpSl ? "border-[#00c087]/40 bg-[#00c087]/10 text-[#00c087]" : "border-white/10 text-white/45 hover:border-white/25"}`}>
               <span className={`h-1.5 w-1.5 rounded-full ${tpSl ? "bg-[#00c087]" : "bg-white/20"}`} />
               TP / SL
             </button>
@@ -450,12 +450,12 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
           tp={tp} sl={sl} onTp={setTp} onSl={setSl} market={market} />
       )}
 
-      <div className="mt-3">
+      <div className="mt-2">
         <FeeBadge feeKind={feeKind} wrapped={wrapped} notional={notional} />
       </div>
 
       <button type="button" onClick={submit} disabled={busy || !notional}
-        className={`mt-3 w-full rounded-lg py-3 text-[13px] font-semibold text-black transition-all active:scale-[0.995] disabled:opacity-40 ${
+        className={`mt-2.5 w-full rounded-lg py-2.5 text-[12.5px] font-semibold text-black transition-all active:scale-[0.995] disabled:opacity-40 ${
           isLong ? "bg-[#00c087] hover:bg-[#00d394]" : "bg-[#ff4d4d] hover:bg-[#ff6262]"}`}>
         {busy ? (phase === "building" ? "Building…" : phase === "preview" ? "Reviewing…" : "Check Solflare…") : submitLabel}
       </button>

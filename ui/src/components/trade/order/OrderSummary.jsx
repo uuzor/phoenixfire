@@ -17,7 +17,7 @@ export default function OrderSummary({ notional, margin, venueFee, venueFeeLabel
   ];
 
   return (
-    <div className="mt-3 space-y-1.5 border-t border-white/[0.06] pt-3 text-[11.5px]">
+    <div className="mt-2 space-y-1 border-t border-white/[0.06] pt-2 text-[11px]">
       {rows.map(([label, value]) => (
         <div key={label} className="flex items-center justify-between">
           <span className="text-white/35">{label}</span>

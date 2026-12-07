@@ -40,7 +40,7 @@ function Field({ name, label, tone, value, onChange, onOffset, entry, notional, 
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="Not set"
-          className={`tnum w-full rounded-lg border bg-white/[0.03] py-2 pl-3 pr-14 text-[12.5px] text-white outline-none transition-colors placeholder:text-white/25 focus:border-white/25 ${tone}`}
+          className={`tnum w-full rounded-lg border bg-white/[0.03] py-1.5 pl-3 pr-14 text-[12.5px] text-white outline-none transition-colors placeholder:text-white/25 focus:border-white/25 ${tone}`}
         />
         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] text-white/35">
           USDC
