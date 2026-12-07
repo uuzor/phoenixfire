@@ -22,6 +22,17 @@ export const Route = createFileRoute("/portfolio")({
 });
 
 function PortfolioPage() {
+  // Hooks that need MarketProvider live in PortfolioContent below: the
+  // provider is mounted by AppShell, so this outer component must stay
+  // hook-free (same split as the trade route's TradePage/TradeContent).
+  return (
+    <AppShell>
+      <PortfolioContent />
+    </AppShell>
+  );
+}
+
+function PortfolioContent() {
   const { marks } = useMarket();
   const portfolio = usePortfolio();
   const solEntry = MARKETS.find((m) => m.base === "SOL");
@@ -30,7 +41,7 @@ function PortfolioPage() {
   const buyingPowerUsd = collateralSol * solMark * (solEntry?.maxLeverage ?? 20);
 
   return (
-    <AppShell>
+    <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-[1.75rem]">
           Portfolio
@@ -49,6 +60,6 @@ function PortfolioPage() {
       <div className="mt-3">
         <BottomPanel portfolio={portfolio} marks={marks} buyingPowerUsd={buyingPowerUsd} solMark={solMark} />
       </div>
-    </AppShell>
+    </>
   );
 }
