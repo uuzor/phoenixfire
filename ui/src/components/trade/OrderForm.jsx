@@ -6,6 +6,7 @@ import { priceUsdToTicksWithMarketParams, executionPriceFromSlippageBps } from "
 import { fmtNum } from "@/data/demo";
 import { useMarket } from "@/components/market/MarketContext";
 import MarketSelector from "@/components/market/MarketSelector";
+import TokenIcon from "@/components/shared/TokenIcon";
 import LeveragePicker from "@/components/trade/order/LeveragePicker";
 import MarginModeControl from "@/components/trade/order/MarginModeControl";
 import OrderSideSwitch from "@/components/trade/order/OrderSideSwitch";
@@ -343,8 +344,11 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
 
   return (
     <section className="flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-2.5">
-      <div className="flex items-center justify-between pb-2.5">
-        <span className="text-[12px] font-medium">{market.symbol.replace("-PERP", "")}</span>
+      <div className="flex items-center justify-between pb-2">
+        <span className="flex items-center gap-1.5 text-[12px] font-medium">
+          <TokenIcon base={market.base} glyph={market.icon} tint={market.iconTint} size={18} />
+          {market.symbol.replace("-PERP", "")}
+        </span>
         <span className={`tnum text-[12px] ${market.live === false ? "text-white/40" : ""}`}>
           {fmtNum(market.markPrice, market.dp)}
           {market.live === false && <span className="ml-1 text-[9px] text-white/30">cached</span>}

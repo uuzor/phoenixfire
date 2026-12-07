@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { account, fmtNum, markets } from "@/data/demo";
+import TokenIcon from "@/components/shared/TokenIcon";
 
 export default function MarketPreview() {
   return (
@@ -38,12 +39,7 @@ export default function MarketPreview() {
             const up = item.change24h >= 0;
             return (
               <div key={item.symbol} className="flex items-center gap-2.5 py-1.5">
-                <span
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold"
-                  style={{ backgroundColor: `${item.iconTint}22`, color: item.iconTint }}
-                >
-                  {item.icon}
-                </span>
+                <TokenIcon base={item.base} glyph={item.icon} tint={item.iconTint} size={28} />
                 <span className="min-w-0 flex-1 text-[12px] font-medium">
                   {item.base}
                   <span className="text-white/25"> / USDC</span>

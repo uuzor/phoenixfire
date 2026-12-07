@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, CornerDownLeft, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { fmtNum } from "@/data/demo";
+import TokenIcon from "@/components/shared/TokenIcon";
 import { useMarket } from "@/components/market/MarketContext";
 
 export default function MarketSelector({ open, onOpenChange }) {
@@ -93,12 +94,7 @@ export default function MarketSelector({ open, onOpenChange }) {
                   isActive ? "bg-white/[0.06]" : ""
                 }`}
               >
-                <span
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[13px] font-semibold"
-                  style={{ backgroundColor: `${item.iconTint}22`, color: item.iconTint }}
-                >
-                  {item.icon}
-                </span>
+                <TokenIcon base={item.base} glyph={item.icon} tint={item.iconTint} size={32} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-medium">{item.base}</span>
