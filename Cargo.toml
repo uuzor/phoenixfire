@@ -1,5 +1,12 @@
 [workspace]
-members = ["strategy_engine", "phoenix_adapter", "tools/phoenix_ix_builder"]
+# NOTE: strategy_engine and phoenix_adapter were ported to TypeScript
+# (backend/src + backend/test) and archived. This workspace now exists only
+# to build tools/phoenix_ix_builder, which tests/phoenix_fork.py shells out
+# to at target/debug/phoenix_ix_builder. The builder still compiles the two
+# archived crates as path dependencies; they are excluded from the workspace
+# itself so `cargo test -p ...` no longer runs their suites.
+members = ["tools/phoenix_ix_builder"]
+exclude = ["archive/strategy_engine", "archive/phoenix_adapter"]
 resolver = "2"
 
 [workspace.package]

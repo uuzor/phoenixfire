@@ -25,17 +25,21 @@ run() {
   fi
 }
 
-echo "== rust =="
-for crate in strategy_engine phoenix_adapter; do
-  if cargo test -p "$crate" --release -q >/tmp/ct.log 2>&1; then
-    printf "  %-26s OK   %s\n" "$crate" "$(grep -c 'test result: ok' /tmp/ct.log) test binaries ok"
+echo "== backend (TypeScript port of the engines + adapter) =="
+if (cd backend && npm test >/tmp/bt.log 2>&1); then
+  if grep -q "fail 0" /tmp/bt.log; then
+    printf "  %-26s OK   %s\n" "backend/test" "$(grep -E "pass [0-9]+" /tmp/bt.log | tail -1)"
     pass=$((pass + 1))
   else
-    printf "  %-26s FAIL\n" "$crate"
-    tail -10 /tmp/ct.log
+    printf "  %-26s FAIL\n" "backend/test"
+    tail -10 /tmp/bt.log
     fail=$((fail + 1))
   fi
-done
+else
+  printf "  %-26s FAIL\n" "backend/test"
+  tail -15 /tmp/bt.log
+  fail=$((fail + 1))
+fi
 
 if cargo build -q -p phoenix_ix_builder 2>/tmp/cb.log; then
   printf "  %-26s OK\n" "phoenix_ix_builder"

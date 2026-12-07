@@ -97,13 +97,15 @@ placements to attach the builder fee. Builder authority
 ## Build and test status
 
 ```
-strategy_engine  49 tests   audit 11, engines 14, fuzz 1, new strategies 23
-phoenix_adapter  18 tests   mapping + authority + native-first composites
+backend/test      68 tests   node:test, zero deps (TS port of the below)
 builder offline  19 checks  every CLI command round-trips
 ```
 
-Run `cargo test -p strategy_engine -p phoenix_adapter` and
-`python3 tests/builder_offline.py`.
+The Rust originals (`strategy_engine` 49 tests, `phoenix_adapter` 18 tests)
+are archived under `archive/` for reference; the TS port in `backend/` is
+what ships and what `verify_all.sh` runs.
+
+Run `npm test` in `backend/` and `python3 tests/builder_offline.py`.
 
 ## Open items
 
