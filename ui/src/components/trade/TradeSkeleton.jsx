@@ -136,10 +136,12 @@ function BottomStripSkeleton() {
   );
 }
 
-// Mirrors TradeContent's grid (same template strings) so the swap from
-// skeleton to content does not shift layout.
+// Mirrors TradeContent's grid (same template string) so the swap from
+// skeleton to content does not shift layout. grid-cols-1 (minmax(0,1fr))
+// is load-bearing on mobile: without an explicit template the implicit
+// auto column sizes to max-content and the card blows out of the viewport.
 export const TRADE_GRID_CLASSES =
-  "mt-1 grid gap-3 lg:grid-cols-[minmax(0,1fr)_260px_300px] xl:grid-cols-[minmax(0,1fr)_300px_336px]";
+  "mt-1 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_260px_300px] xl:grid-cols-[minmax(0,1fr)_300px_336px]";
 
 export default function TradePageSkeleton() {
   return (

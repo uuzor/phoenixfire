@@ -79,17 +79,17 @@ function TradeContent({ orders, setOrders, mobileView }) {
           until the first live feed lands — no unmount/remount WS churn. */}
       <div className={ready ? "contents" : "hidden"}>
         <div className={TRADE_GRID_CLASSES}>
-          <div className={`${showCharts ? "block" : "hidden lg:block"}`}>
+          <div className={`min-w-0 ${showCharts ? "block" : "hidden lg:block"}`}>
             <ChartPanel onLive={() => markLive("chart")} orders={orders} legs={portfolio.legs} />
           </div>
-          <div className={showCharts ? "block" : "hidden lg:block"}>
+          <div className={`min-w-0 ${showCharts ? "block" : "hidden lg:block"}`}>
             <OrderBook onLive={() => markLive("book")} />
           </div>
-          <div className={showTrade ? "block" : "hidden lg:block"}>
+          <div className={`min-w-0 ${showTrade ? "block" : "hidden lg:block"}`}>
             <OrderForm onPlace={placeOrder} buyingPowerUsd={buyingPowerUsd} />
           </div>
         </div>
-        <div className={`mt-3 ${showTrade ? "block" : "hidden"} lg:block`}>
+        <div className={`mt-1 ${showTrade ? "block" : "hidden"} lg:block`}>
           <BottomPanel orders={orders} portfolio={portfolio} marks={marks} buyingPowerUsd={buyingPowerUsd} solMark={solMark} />
         </div>
       </div>
