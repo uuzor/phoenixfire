@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { fmtNum } from "@/data/demo";
 import { LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
+import DepositModal from "@/components/shared/DepositModal";
 
 // Real account money: trader collateral (position-backed) + wallet SOL
 // (fee-paying). No invented equity or P&L — those need entry prices the
 // chain does not store.
 export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buyingPowerUsd = 0 }) {
   const connected = portfolio?.connected === true;
+  const [depositOpen, setDepositOpen] = useState(false);
   let body;
   if (!connected) {
     body = (
@@ -16,8 +19,8 @@ export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buying
   } else if (!portfolio?.exists) {
     body = (
       <p className="mt-4 text-[12px] leading-relaxed text-white/40">
-        No Phoenix trader account for this wallet yet. Your first order
-        creates it — keep SOL in your wallet for fees in the meantime.
+        No Phoenix trader account for this wallet yet. Deposit collateral
+        above (or place your first order with SOL in your wallet) to create it.
       </p>
     );
   } else {
@@ -48,11 +51,27 @@ export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buying
     <section className="min-w-0 rounded-xl border border-white/[0.07] bg-[#0c0c0c] p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-[12.5px] text-white/55">Account summary</h2>
-        <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] text-white/50">
-          Perps
-        </span>
+        <div className="flex items-center gap-1.5">
+          {connected && (
+            <button
+              type="button"
+              onClick={() => setDepositOpen(true)}
+              className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
+            >
+              Deposit
+            </button>
+          )}
+          <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] text-white/50">
+            Perps
+          </span>
+        </div>
       </div>
       {body}
+      <DepositModal
+        open={depositOpen}
+        onOpenChange={setDepositOpen}
+        onDone={() => portfolio?.refetch?.()}
+      />
     </section>
   );
 }

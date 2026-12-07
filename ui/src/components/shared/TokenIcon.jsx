@@ -17,8 +17,8 @@ export function tokenIconSrc(base) {
   return BY_BASE[String(base ?? "").toUpperCase()] ?? null;
 }
 
-export default function TokenIcon({ base, glyph, tint, size = 18, className = "" }) {
-  const src = tokenIconSrc(base);
+export default function TokenIcon({ base, glyph, tint, size = 18, logoUri = null, className = "" }) {
+  const src = logoUri || tokenIconSrc(base);
   if (src) {
     return (
       <img

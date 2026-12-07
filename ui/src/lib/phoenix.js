@@ -23,6 +23,11 @@ import {
   getPhoenixPermissionAddress,
   buildCreatePermissionIx,
   buildSetPermissionIx,
+  buildNativeSolDepositFlow,
+  buildSpotDepositFlow,
+  PHOENIX_PROGRAM_ADDRESS,
+  PHOENIX_LOG_AUTHORITY_ADDRESS,
+  PHOENIX_GLOBAL_CONFIGURATION_ADDRESS,
 } from "@ellipsis-labs/rise";
 import {
   Connection,
@@ -75,6 +80,42 @@ export function getFlightClient() {
 export function getPlainClient() {
   if (!plainClient) plainClient = makeClient(false);
   return plainClient;
+}
+
+// Instruction-client view of the Phoenix client, for the deposit flows
+// (buildNativeSolDepositFlow / buildSpotDepositFlow), which need
+// client.addresses but resolve everything else themselves. The full client
+// does not expose .addresses, so we attach the three static program
+// addresses here — they are constants, not secrets.
+export function getIxClient() {
+  const client = getPlainClient();
+  return {
+    ...client,
+    addresses: {
+      phoenixProgramAddress: PHOENIX_PROGRAM_ADDRESS,
+      logAuthorityAddress: PHOENIX_LOG_AUTHORITY_ADDRESS,
+      globalConfigurationAddress: PHOENIX_GLOBAL_CONFIGURATION_ADDRESS,
+    },
+  };
+}
+
+// Deposit whitelisted collateral into the trader account (owner-signed).
+// SOL uses the native flow, everything else the SPL spot flow. Returns
+// kit-style instructions ready for sendWithWallet.
+export async function buildDeposit({ authority, symbol, mint, amountBaseUnits }) {
+  const client = getIxClient();
+  if (symbol === "SOL") {
+    const flow = await buildNativeSolDepositFlow(
+      { authority, lamports: BigInt(amountBaseUnits) },
+      client,
+    );
+    return flow.instructions;
+  }
+  const flow = await buildSpotDepositFlow(
+    { authority, mint, amount: BigInt(amountBaseUnits) },
+    client,
+  );
+  return flow.instructions;
 }
 
 // Session service key the UI may delegate to (operator-configured). A pubkey
