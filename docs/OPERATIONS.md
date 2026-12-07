@@ -19,7 +19,7 @@ npm test          # 68/68 before any deploy
 
 | Var | Value |
 |---|---|
-| `HELIUS_RPC_URL` / `RPC_URL` | Helius **mainnet** endpoint with key (key lives only here) |
+| `HELIUS_RPC_URL` / `RPC_URL` | Helius **mainnet** endpoint with key (key lives only here). `RPC_URL` stays **unset** in prod; a local value additionally needs `SIGNER_ALLOW_FORK=1` or the service refuses to boot |
 | `SESSION_API_TOKEN` | strong random bearer token (also in cron env + UI secret below) |
 | `SESSION_PRIVATE_KEY` | session signing key (JSON array or base64, 64 bytes) |
 | `TRADER_WALLET` | user wallet pubkey under management |

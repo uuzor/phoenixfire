@@ -13,6 +13,10 @@ MAILTO=operator@example.com
 PATH=/opt/phoenixfire/.venv/bin:/usr/local/bin:/usr/bin:/bin
 SIGNER_API_URL=http://127.0.0.1:8787
 SIGNER_API_TOKEN=<same-as-service-SESSION_API_TOKEN>
+# Mainnet RPC for the Python ops tools (crank + fee claim). Their default is
+# the fork (127.0.0.1:8899), so this MUST be set on any host that touches
+# mainnet — without it the crank would submit to the fork, never to prod.
+PHOENIX_RPC_URL=https://mainnet.helius-rpc.com/?api-key=<key>
 
 # --- Watchdog: signer health, fee float, delegation budget, leg tracking.
 # Stdlib only; no venv needed, but PATH above is harmless. Every 5 minutes.

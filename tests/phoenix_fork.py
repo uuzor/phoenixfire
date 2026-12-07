@@ -23,7 +23,8 @@ from solders.pubkey import Pubkey
 from solders.compute_budget import set_compute_unit_limit
 from solders.transaction import Transaction
 
-RPC = os.environ.get("PHOENIX_FORK_RPC", "http://127.0.0.1:8899")
+RPC = os.environ.get("PHOENIX_RPC_URL") or os.environ.get("PHOENIX_FORK_RPC", "http://127.0.0.1:8899")
+MAINNET = "127.0.0.1" not in RPC and "localhost" not in RPC
 PHX = Pubkey.from_string("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN = ROOT / "target/debug/phoenix_ix_builder"
@@ -105,6 +106,7 @@ def trader_pda(authority, pda_index=0, sub=0):
 
 
 def airdrop(kp, lamports=20_000_000_000):
+    _require_fork("airdrop")
     rpc("requestAirdrop", [str(kp.pubkey()), lamports])
     for _ in range(40):
         b = rpc("getBalance", [str(kp.pubkey())])["value"]
@@ -449,7 +451,13 @@ def cmd_updatestate():
             print(" ", line)
 
 
+def _require_fork(what):
+    if MAINNET:
+        raise RuntimeError(f"{what} is fork-only; refusing against mainnet RPC {RPC}")
+
+
 def fund(pk, lamports):
+    _require_fork("fund (requestAirdrop)")
     rpc("requestAirdrop", [str(pk), lamports])
     for _ in range(30):
         b = rpc("getBalance", [str(pk)])["value"]
@@ -460,9 +468,14 @@ def fund(pk, lamports):
 
 
 def ensure_funded(kp, lamports=2_000_000_000):
-    """Fork-only: a session key needs SOL for fees and the stop-loss rent."""
+    """Fork: airdrop the fee payer up to `lamports`. Mainnet: check-only —
+    real SOL is never minted here; fund the payer and retry if short."""
     b = rpc("getBalance", [str(kp.pubkey())])["value"]
     if b < lamports:
+        if MAINNET:
+            raise RuntimeError(
+                f"payer {kp.pubkey()} holds {b} lamports, needs {lamports}; "
+                "fund it on mainnet and retry (no airdrop here)")
         b = fund(kp.pubkey(), lamports)
     return b
 
@@ -762,7 +775,10 @@ def _patch_slots(syms=("SOL",)):
 
     Only the requested markets are touched: rewriting a 1.2 MB orderbook is
     expensive, and most tests trade SOL only.
+
+    Fork-only: calls surfnet_setAccount, which does not exist on mainnet.
     """
+    _require_fork("slot patching")
     cur = rpc("getSlot", [])
     ms = markets()
     addrs = [PERP_ASSET_MAP]

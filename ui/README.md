@@ -22,6 +22,30 @@ npm run preview  # serve the production build
 
 Never commit `dist/`, `.wrangler/` or `src/routeTree.gen.ts` (generated).
 
+## Deploy (Cloudflare Worker, mainnet)
+
+Public build-time config lives in `.env` (see `.env.example`):
+`VITE_SOLANA_RPC_URL` (Helius mainnet for production) and
+`VITE_SESSION_PUBKEY` (the prod session key). `VITE_*` values are frozen
+into the browser bundle at build time — plain `wrangler vars put` does
+**not** reach them; set them in the build environment instead.
+
+```bash
+npm run build    # with the production .env present
+npx wrangler deploy
+```
+
+Server-side secrets are runtime Worker vars, never `VITE_*`:
+
+```bash
+npx wrangler vars put SIGNER_API_URL      # e.g. https://signer.internal.example.com
+npx wrangler secret put SIGNER_API_TOKEN  # same value as the service's SESSION_API_TOKEN
+```
+
+The browser only calls the same-origin server functions in
+`src/lib/signer-service.js`; the token never leaves the server. Worker
+logs (`npx wrangler tail`) show server-function failures.
+
 ## How chain access works
 
 - **Reads, streaming**: live L2 book, mark prices, candles, fills and market

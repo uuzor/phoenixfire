@@ -41,7 +41,14 @@ export function loadConfig(): SignerConfig {
   if (/api-key=\s*$/.test(rpcUrl) || rpcUrl.includes("REPLACE_ME")) {
     throw new Error("HELIUS_RPC_URL is unset (see backend/.env.example)");
   }
-  const forkMode = /127\.0\.0\.1|localhost/.test(rpcUrl);
+  const forkRpc = /127\.0\.0\.1|localhost/.test(rpcUrl);
+  // Fork mode is explicit opt-in, never auto-detected: a prod box pointed at
+  // a local RPC by accident must refuse to boot, not silently enter the
+  // slot-patching test path. Fork runs set SIGNER_ALLOW_FORK=1.
+  const forkMode = forkRpc && process.env.SIGNER_ALLOW_FORK === "1";
+  if (forkRpc && !forkMode) {
+    throw new Error("refusing fork/local RPC without SIGNER_ALLOW_FORK=1 (unset RPC_URL for mainnet)");
+  }
   const side = (process.env.SIGNER_SIDE ?? "long").toLowerCase();
   if (side !== "long" && side !== "short") throw new Error("SIGNER_SIDE must be long or short");
   return {
