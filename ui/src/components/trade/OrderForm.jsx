@@ -4,7 +4,7 @@ import { useMountedWallet } from "@/lib/useMountedWallet";
 import { toast } from "sonner";
 import { priceUsdToTicksWithMarketParams, executionPriceFromSlippageBps } from "@ellipsis-labs/rise";
 import { fmtNum } from "@/data/demo";
-import { MARKETS } from "@/lib/markets";
+import { MARKETS, dpForPrice, marketBySymbol } from "@/lib/markets";
 import { useMarket } from "@/components/market/MarketContext";
 import MarketSelector from "@/components/market/MarketSelector";
 import TokenIcon from "@/components/shared/TokenIcon";
@@ -124,9 +124,21 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     return { ok: false, message };
   }
 
+  // Venue minimum: 1 base lot per market. The SDK does NOT reject smaller
+  // sizes — it builds a 0-lot instruction that fails on-chain and still
+  // costs the user a tx fee — so the form blocks them first. For SOL
+  // (2 base decimals) that's 0.01 SOL ≈ $0.59 at current marks: a $0.50
+  // order cannot exist. Applies to reduce-only too (0 lots never fills).
+  const minBase = 10 ** -market.baseLotsDecimals;
+  const minNotional = minBase * price;
+  const minDp = dpForPrice(minNotional);
+
   function validate() {
     if (!connected) return "Connect a wallet to place orders.";
     if (!(notional > 0)) return "Enter a size above zero.";
+    if (notional < minNotional) {
+      return `Minimum order is ${minBase} ${market.base} (~$${fmtNum(minNotional, minDp)}).`;
+    }
     if (type === "limit" && !(Number(limitPrice) > 0)) return "Enter a limit price above zero.";
     if ((type === "stop" || type === "take-profit") && !(Number(trigger) > 0))
       return "Enter a trigger price above zero.";
@@ -143,6 +155,8 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       return "Enter a valid activation price.";
     if (type === "iceberg" && (!(Number(iceTotal) > 0) || !(Number(iceSlice) > 0)))
       return "Enter a total and a slice size above zero.";
+    if (type === "iceberg" && Number(iceSlice) < minNotional)
+      return `Each slice must clear the minimum: ≥$${fmtNum(minNotional, minDp)} (~${minBase} ${market.base}).`;
     return null;
   }
 
@@ -492,6 +506,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
             <span className="text-white/35">Est. buying power</span>
             <span className="tnum text-white/70">{fmtNum(buyingPowerUsd)} USDC</span>
           </div>
+          <div className="mt-1 flex items-center justify-between text-[10.5px]">
+            <span className="text-white/35">Min order (1 lot)</span>
+            <span className="tnum text-white/70">{minBase} {market.base} (~${fmtNum(minNotional, minDp)})</span>
+          </div>
           <div className="mt-2">
             <SizeField value={size} onChange={setSize} max={Math.floor(buyingPowerUsd)} price={price} market={market} />
           </div>
@@ -503,6 +521,10 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
           <TrailingFields mode={trailMode} onMode={setTrailMode} distanceBps={trailDistBps}
             onDistanceBps={setTrailDistBps} activation={trailActivation} onActivation={setTrailActivation}
             session={session} onAuthorize={authorizeSession} authorizing={phase === "signing"} authError={status && !status.ok ? status.message : null} />
+          <div className="flex items-center justify-between text-[10.5px]">
+            <span className="text-white/35">Min order (1 lot)</span>
+            <span className="tnum text-white/70">{minBase} {market.base} (~${fmtNum(minNotional, minDp)})</span>
+          </div>
           <SizeField value={size} onChange={setSize} max={Math.floor(buyingPowerUsd)} price={price} market={market} />
         </div>
       )}
