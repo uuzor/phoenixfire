@@ -7,8 +7,8 @@ import { VENUE_MAKER_FEE, VENUE_TAKER_FEE } from "@/components/trade/order/FeeBa
 // Open exposure from the on-chain trader account plus the real venue fee
 // schedule. No volume figures: 14-day volume needs per-wallet trade history
 // pulls, which are not wired yet — this card shows only what is on chain.
-export default function PositionsAndFeesCards({ portfolio, marks }) {
-  const entries = Object.entries(portfolio.positions ?? {}).filter(([, lots]) => lots !== 0);
+export default function PositionsAndFeesCards({ portfolio = {}, marks = {} }) {
+  const entries = Object.entries(portfolio?.positions ?? {}).filter(([, lots]) => lots !== 0);
   const notionals = entries.map(([assetId, lots]) => {
     const m = MARKETS.find((x) => String(x.assetId) === String(assetId));
     const px = marks?.[m?.base]?.price ?? 0;
@@ -25,7 +25,7 @@ export default function PositionsAndFeesCards({ portfolio, marks }) {
           <span className="tnum text-[13px] font-medium text-white/85">${fmtNum(total)}</span>
         </div>
         <div className="mt-3 space-y-2">
-          {!portfolio.connected ? (
+          {!portfolio?.connected ? (
             <p className="text-[11.5px] text-white/35">Connect Solflare to read positions.</p>
           ) : !entries.length ? (
             <p className="text-[11.5px] text-white/35">No open positions.</p>

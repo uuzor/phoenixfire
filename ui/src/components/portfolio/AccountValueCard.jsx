@@ -23,13 +23,13 @@ function loadSnapshots() {
 // no history, so the app snapshots trader-collateral USD (hourly at most)
 // and draws the series from those snapshots. Honest from the second visit;
 // before that it says so instead of inventing a curve.
-export default function AccountValueCard({ portfolio, solMark }) {
+export default function AccountValueCard({ portfolio = {}, solMark = 0 }) {
   const [mode, setMode] = useState("value");
   const [period, setPeriod] = useState("7 days");
   const [snaps, setSnaps] = useState([]);
 
-  const hasAccount = portfolio.connected && portfolio.exists;
-  const equityUsd = hasAccount ? ((portfolio.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL) * solMark : 0;
+  const hasAccount = portfolio?.connected === true && portfolio?.exists === true;
+  const equityUsd = hasAccount ? ((portfolio?.data?.collateralLamports ?? 0) / LAMPORTS_PER_SOL) * solMark : 0;
 
   useEffect(() => {
     setSnaps(loadSnapshots());

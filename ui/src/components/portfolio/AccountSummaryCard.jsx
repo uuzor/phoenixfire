@@ -4,15 +4,16 @@ import { LAMPORTS_PER_SOL } from "@/lib/usePortfolio";
 // Real account money: trader collateral (position-backed) + wallet SOL
 // (fee-paying). No invented equity or P&L — those need entry prices the
 // chain does not store.
-export default function AccountSummaryCard({ portfolio, solMark, buyingPowerUsd }) {
+export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buyingPowerUsd = 0 }) {
+  const connected = portfolio?.connected === true;
   let body;
-  if (!portfolio.connected) {
+  if (!connected) {
     body = (
       <p className="mt-4 text-[12px] leading-relaxed text-white/40">
         Connect Solflare to read your on-chain trader account.
       </p>
     );
-  } else if (!portfolio.exists) {
+  } else if (!portfolio?.exists) {
     body = (
       <p className="mt-4 text-[12px] leading-relaxed text-white/40">
         No Phoenix trader account for this wallet yet. Your first order
@@ -20,7 +21,7 @@ export default function AccountSummaryCard({ portfolio, solMark, buyingPowerUsd 
       </p>
     );
   } else {
-    const d = portfolio.data ?? {};
+    const d = portfolio?.data ?? {};
     const collateralSol = (d.collateralLamports ?? 0) / LAMPORTS_PER_SOL;
     const walletSol = (d.walletLamports ?? 0) / LAMPORTS_PER_SOL;
     const rows = [
