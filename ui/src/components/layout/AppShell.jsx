@@ -9,7 +9,7 @@ export default function AppShell({ children, subbar = null }) {
       <div className="flex min-h-screen flex-col bg-[#0a0a0a] text-white">
         <Header />
         {subbar}
-        <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 pb-24 pt-3 md:px-6 md:pt-4 lg:pb-4">
+        <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 pb-12 pt-2 md:px-6 md:pt-4 lg:pb-4">
           {children}
         </main>
         <StatusBar />

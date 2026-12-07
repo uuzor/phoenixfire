@@ -139,7 +139,7 @@ function BottomStripSkeleton() {
 // Mirrors TradeContent's grid (same template strings) so the swap from
 // skeleton to content does not shift layout.
 export const TRADE_GRID_CLASSES =
-  "mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_260px_300px] xl:grid-cols-[minmax(0,1fr)_300px_336px]";
+  "mt-1 grid gap-3 lg:grid-cols-[minmax(0,1fr)_260px_300px] xl:grid-cols-[minmax(0,1fr)_300px_336px]";
 
 export default function TradePageSkeleton() {
   return (
