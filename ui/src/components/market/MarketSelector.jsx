@@ -133,7 +133,7 @@ export default function MarketSelector({ open, onOpenChange }) {
         </div>
 
         <div className="flex items-center justify-between border-t border-white/[0.07] px-4 py-2.5 text-[10.5px] text-white/30">
-          <span>Demo markets · prices are simulated</span>
+          <span>Live Phoenix markets · streamed on-chain</span>
           <span className="hidden items-center gap-1 sm:flex">
             <CornerDownLeft className="h-3 w-3" />
             to select

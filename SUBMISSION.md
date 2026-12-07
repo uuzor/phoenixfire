@@ -3,9 +3,9 @@
 > Nothing is submitted until “Submit Project” is pressed on the last step.
 > This file holds the Step 1 copy so it can be pasted into the form.
 
-## One-liner (197/280)
+## One-liner (211/280)
 
-Stratium — a live Solana mainnet terminal for Phoenix perpetuals: trade SOL/BTC/ETH, automate with session keys, deposit 7 whitelisted collaterals, and discover top traders on-chain.
+Stratium — a live Solana mainnet terminal for Phoenix perpetuals: trade 100+ crypto, equity, FX and metals perps, automate with session keys, deposit 7 whitelisted collaterals, and discover top traders on-chain.
 
 ## Detailed description (~2,900/5,000)
 
@@ -18,7 +18,7 @@ Stratium (phoenixfire) is a working perpetuals trading terminal built on the Pho
 
 ## What you can do
 
-- **Trade SOL / BTC / ETH perps** — market, limit (maker/taker), stop, take-profit, trailing, iceberg and chase orders, with leverage, reduce-only, and a pre-sign review card showing notional, margin, venue fee and builder fee before anything is signed.
+- **Trade 100+ Phoenix perps** — the full live venue list (crypto, equities, FX, metals: SOL, BTC, ETH, XRP, NVDA, GOLD, EURUSD and more), fetched from the venue at runtime — market, limit (maker/taker), stop, take-profit, trailing, iceberg and chase orders, with leverage, reduce-only, and a pre-sign review card showing notional, margin, venue fee and builder fee before anything is signed.
 - **Pay margin with the token of your choice** — the confirmation card lets you use existing trader collateral or bundle an atomic SOL/USDC margin deposit in the same signature as the order.
 - **Deposit 7 whitelisted Phoenix collaterals** — SOL, USDC, cbBTC, wETH, hSOL, wHYPE and JitoSOL, with official venue icons, live wallet balances, per-trader caps, and owner-signed single-transaction deposits.
 - **Delegate to a session key** — authorize a scoped session (stop-loss + position authority, expiry, action budget) with a small SOL fee float attached atomically, so automated strategies can run while your browser is closed. Your keys never leave your wallet.

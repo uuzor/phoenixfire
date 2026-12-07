@@ -1,8 +1,9 @@
 import { fmtNum } from "@/data/demo";
-import { MARKETS } from "@/lib/markets";
+import { marketByAssetId } from "@/lib/markets";
 
 // Real open positions from the trader account: signed base lots by asset,
-// notionals at live marks.
+// notionals at live marks. Asset ids resolve against the live venue registry
+// (registered by MarketContext), so every listed market displays by name.
 export default function PositionsPanel({ positions, marks }) {
   const rows = Object.entries(positions ?? {}).filter(([, lots]) => lots !== 0);
   if (!rows.length) {
@@ -25,7 +26,7 @@ export default function PositionsPanel({ positions, marks }) {
       </thead>
       <tbody>
         {rows.map(([assetId, lots]) => {
-          const m = MARKETS.find((x) => String(x.assetId) === String(assetId));
+          const m = marketByAssetId(assetId);
           const base = m?.base ?? `asset ${assetId}`;
           const px = markOf(m?.base);
           const decimals = m?.baseLotsDecimals ?? 2;

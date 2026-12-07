@@ -3,8 +3,8 @@ import { Activity, Layers, Wallet, Zap } from "lucide-react";
 const FEATURES = [
   {
     Icon: Layers,
-    title: "Six perp markets",
-    body: "BTC, ETH, SOL, ARB, DOGE and LINK, each with its own price, funding and max leverage.",
+    title: "Every Phoenix perp",
+    body: "The full live venue list — crypto, equities, FX and metals — each with its own price, funding and max leverage.",
   },
   {
     Icon: Zap,

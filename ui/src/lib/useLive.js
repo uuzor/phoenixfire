@@ -165,7 +165,7 @@ export function useLiveMarks(symbols = ["SOL", "BTC", "ETH"]) {
     let done = false;
     const restFallback = async () => {
       try {
-        const m = await getMarks();
+        const m = await getMarks({ data: { symbols } });
         if (!ctrl.signal.aborted && !done) {
           setMarks((prev) => (prev && Object.keys(prev).length ? prev : m));
         }

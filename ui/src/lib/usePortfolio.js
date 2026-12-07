@@ -18,7 +18,7 @@ export const LAMPORTS_PER_SOL = 1_000_000_000;
 export function lamportsToSol(v) {
   return Number(v ?? 0) / LAMPORTS_PER_SOL;
 }
-import { MARKETS } from "@/lib/markets";
+import { MARKETS, marketBySymbol } from "@/lib/markets";
 
 const asNum = (v) => {
   const n = Number(typeof v === "bigint" ? v.toString() : v);
@@ -27,7 +27,7 @@ const asNum = (v) => {
 
 // Trigger prices are micro-USD (1e6); execution prices are ticks.
 export function ticksToUsd(ticks, symbol) {
-  const m = MARKETS.find((x) => x.symbol === symbol) || MARKETS[0];
+  const m = marketBySymbol(symbol) || MARKETS[0];
   return (asNum(ticks) * m.tickSize) / 10 ** (6 - m.baseLotsDecimals);
 }
 
