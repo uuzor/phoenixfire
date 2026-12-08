@@ -120,9 +120,12 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
   const venueFee = notional * (postOnly || type === "iceberg" ? VENUE_MAKER_FEE : VENUE_TAKER_FEE);
   const builderFee = feeKind === "none" ? 0 : (notional * BUILDER_FEE_BPS) / 10_000;
 
-  function fail(message) {
+  function fail(message, detail = null) {
     setPhase("idle");
-    setStatus({ ok: false, message });
+    // Full preflight output goes to the console and the expandable status
+    // block — the toast only ever shows the head line.
+    if (detail) console.error("[stratium]", detail);
+    setStatus({ ok: false, message, detail });
     return { ok: false, message };
   }
 
@@ -369,7 +372,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     } catch (e) {
       const message = /rejected|denied|cancelled/i.test(e?.message ?? "") ? "Signature rejected in wallet." : (e?.message ?? String(e));
       toast.error("Order failed", { description: message.slice(0, 200) });
-      return fail(message.slice(0, 300));
+      return fail(message.slice(0, 300), String(e?.message ?? e));
     }
   }
 
@@ -395,7 +398,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
     } catch (e) {
       const message = /rejected|denied|cancelled/i.test(e?.message ?? "") ? "Signature rejected in wallet." : (e?.message ?? String(e));
       toast.error("Order failed", { description: message.slice(0, 200) });
-      return fail(message.slice(0, 300));
+      return fail(message.slice(0, 300), String(e?.message ?? e));
     }
   }
 
@@ -616,6 +619,16 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
             </>
           )}
         </p>
+      )}
+      {status && !status.ok && status.detail && (
+        <details className="mt-1.5 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5">
+          <summary className="cursor-pointer text-[10.5px] text-white/40 hover:text-white/70">
+            Full error output (paste this when reporting)
+          </summary>
+          <pre className="mt-1.5 max-h-[180px] overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-white/55">
+            {status.detail}
+          </pre>
+        </details>
       )}
 
       <OrderSummary notional={notional} margin={margin} venueFee={venueFee}
