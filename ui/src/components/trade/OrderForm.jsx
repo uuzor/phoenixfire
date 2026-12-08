@@ -36,6 +36,7 @@ import {
   buildConditionalOrder,
   buildSessionAuthorization,
   feeInfo,
+  friendlySendError,
   marketParams,
   sendWithWallet,
   usdToLamports,
@@ -403,7 +404,7 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       });
       return { ok: true, sig };
     } catch (e) {
-      const message = /rejected|denied|cancelled/i.test(e?.message ?? "") ? "Signature rejected in wallet." : (e?.message ?? String(e));
+      const message = friendlySendError(e);
       toast.error("Order failed", { description: message.slice(0, 200) });
       return fail(message.slice(0, 300), String(e?.message ?? e));
     }

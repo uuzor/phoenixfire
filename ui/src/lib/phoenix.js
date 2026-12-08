@@ -426,6 +426,19 @@ export async function sendWithWallet({ wallet, ixs, connection = null }) {
   return sig;
 }
 
+// The signature covers the blockhash, so a slow approval (>~60s) or a
+// lagging RPC kills the transaction with #7050008 and the ONLY remedy is a
+// fresh signature. Name it plainly so users just hit confirm again instead
+// of assuming something deeper broke. Nothing is submitted in this state.
+export function friendlySendError(e) {
+  const raw = e?.message ?? String(e);
+  if (/7050008|blockhash not found|blockhash.*(expir|stale)|expired.*blockhash/i.test(raw)) {
+    return "Signature window expired — the network moved on before your approval landed. Nothing was submitted; just confirm again for a fresh transaction.";
+  }
+  if (/rejected|denied|cancelled/i.test(raw)) return "Signature rejected in wallet.";
+  return raw;
+}
+
 export function estimateBuilderFeeUsd(notionalUsd) {
   return (Number(notionalUsd) || 0) * (BUILDER_FEE_BPS / 10_000);
 }

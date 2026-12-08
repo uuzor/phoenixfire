@@ -5,7 +5,7 @@ import { PublicKey } from "@solana/web3.js";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import TokenIcon from "@/components/shared/TokenIcon";
 import { COLLATERAL, baseUnitsToUi } from "@/lib/collateral";
-import { buildWithdraw, getTraderAddress, sendWithWallet } from "@/lib/phoenix";
+import { buildWithdraw, friendlySendError, getTraderAddress, sendWithWallet } from "@/lib/phoenix";
 import { useMountedWallet } from "@/lib/useMountedWallet";
 import { usePortfolio } from "@/lib/usePortfolio";
 import { fmtNum } from "@/data/demo";
@@ -121,7 +121,7 @@ export default function WithdrawModal({ open, onOpenChange, onDone }) {
       onDone?.();
       close(false);
     } catch (e) {
-      const message = /rejected|denied|cancelled/i.test(e?.message ?? "") ? "Signature rejected in wallet." : (e?.message ?? String(e));
+      const message = friendlySendError(e);
       setError(message.slice(0, 220));
       toast.error("Withdraw failed", { description: message.slice(0, 200) });
     } finally {
