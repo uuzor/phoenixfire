@@ -27,6 +27,7 @@ import { sessionKey, useSessionKey } from "@/components/trade/order/SessionBanne
 import { STRATEGIES } from "@/lib/strategies";
 import {
   BUILDER_FEE_BPS,
+  BUILDER,
   SESSION_PUBKEY,
   FLOAT_USD_DEFAULT,
   FLOAT_USD_MIN,
@@ -140,6 +141,12 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
 
   function validate() {
     if (!connected) return "Connect a wallet to place orders.";
+    // The builder fee-collector wallet can never trade through its own
+    // Flight route: its trader account IS the fee destination, so the fee
+    // transfer would go from the account to itself (0x107 AccountDuplicate).
+    if (wallet.publicKey?.toBase58() === BUILDER.authority) {
+      return "This is the builder fee wallet — it can't pay fees to itself. Connect a different wallet to trade.";
+    }
     if (!(notional > 0)) return "Enter a size above zero.";
     if (notional < minNotional) {
       return `Minimum order is ${minBase} ${market.base} (~$${fmtNum(minNotional, minDp)}).`;
@@ -433,6 +440,17 @@ export default function OrderForm({ onPlace, buyingPowerUsd = 0 }) {
       </div>
 
       <OrderSideSwitch value={side} onChange={setSide} />
+
+      {connected && wallet.publicKey?.toBase58() === BUILDER.authority && (
+        <div className="mt-2 rounded-lg border border-[#ff6b6b]/30 bg-[#ff6b6b]/[0.07] px-3 py-2.5">
+          <p className="text-[11.5px] font-medium text-[#ff6b6b]">Builder wallet connected</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-white/55">
+            This wallet collects the Flight builder fees, so its trader account is
+            the fee destination — it can&apos;t pay fees to itself. Connect any
+            other wallet to trade.
+          </p>
+        </div>
+      )}
 
       {connected && !portfolio.loading && !portfolio.exists && (
         <div className="mt-2 rounded-lg border border-[#f0b90b]/30 bg-[#f0b90b]/[0.07] px-3 py-2.5">
