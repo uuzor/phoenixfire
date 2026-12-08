@@ -5,7 +5,17 @@ import TokenIcon from "@/components/shared/TokenIcon";
 import { COLLATERAL, baseUnitsToUi, useCollateralBalances } from "@/lib/collateral";
 import { buildDeposit, friendlySendError, sendWithWallet } from "@/lib/phoenix";
 import { useMountedWallet } from "@/lib/useMountedWallet";
+import { usePortfolio } from "@/lib/usePortfolio";
 import { fmtNum } from "@/data/demo";
+
+// First deposits also create the trader account, and its rent comes out of
+// the wallet on top of the deposit: measured 0.0279 SOL for a live 5360-byte
+// account, so the gate reserves a 0.05 SOL buffer (headroom for size drift;
+// leftover stays in the wallet, the venue enforces the exact figure).
+// Without this the deposit passes the balance check and dies on-chain with
+// system-program 0x1 (insufficient funds).
+const FIRST_DEPOSIT_RENT_LAMPORTS = 50_000_000n;
+const TX_FEE_BUFFER_LAMPORTS = 20_000n;
 
 // Deposit whitelisted spot collateral into the trader account. Owner-signed,
 // single transaction: pick a token, enter an amount, confirm, sign.
@@ -22,9 +32,12 @@ export default function DepositModal({ open, onOpenChange, onDone }) {
   const [error, setError] = useState(null);
 
   const { balances, loading: balancesLoading, refetch: refetchBalances } = useCollateralBalances(open);
+  const portfolio = usePortfolio();
+  const firstDeposit = connected && !portfolio.loading && !portfolio.exists;
   const meta = COLLATERAL.find((c) => c.symbol === symbol) ?? COLLATERAL[0];
   const balRaw = balances?.[meta.symbol]?.raw ?? null;
   const balUi = balRaw === null ? null : baseUnitsToUi(balRaw, meta.decimals);
+  const solRaw = balances?.SOL?.raw ?? null;
   const amountNum = Number(amount);
   const amountBase = Number.isFinite(amountNum) && amountNum > 0 ? BigInt(Math.floor(amountNum * 10 ** meta.decimals)) : 0n;
   const capNote = meta.maxPerTrader == null ? null : `per-trader cap ${fmtNum(baseUnitsToUi(BigInt(meta.maxPerTrader), meta.decimals))} ${meta.symbol}`;
@@ -33,11 +46,24 @@ export default function DepositModal({ open, onOpenChange, onDone }) {
     if (!connected) return "Connect a wallet first.";
     if (!(amountNum > 0)) return "Enter an amount above zero.";
     if (balRaw === null) return null; // balances still loading; checked again at confirm
-    const need = meta.symbol === "SOL" ? amountBase + 20_000n : amountBase;
+    if (firstDeposit) {
+      // Account creation rent is paid from the wallet in SOL on top of the
+      // deposit itself — including for SPL deposits.
+      if (solRaw === null) return null;
+      const rentNeed = FIRST_DEPOSIT_RENT_LAMPORTS + TX_FEE_BUFFER_LAMPORTS;
+      const solHave = BigInt(solRaw);
+      const locked = meta.symbol === "SOL" ? amountBase : 0n;
+      if (locked + rentNeed > solHave) {
+        return meta.symbol === "SOL"
+          ? `Need ~${fmtNum(Number(rentNeed) / 1e9, 4)} SOL extra: creating your trader account costs ~0.028 SOL rent on top of the deposit.`
+          : `Need ~${fmtNum(Number(rentNeed) / 1e9, 4)} SOL in your wallet: creating your trader account costs ~0.028 SOL rent on top of the ${meta.symbol} deposit.`;
+      }
+    }
+    const need = meta.symbol === "SOL" ? amountBase + TX_FEE_BUFFER_LAMPORTS : amountBase;
     const have = BigInt(balRaw);
     if (need > have) return `Insufficient ${meta.symbol} balance.`;
     return null;
-  }, [connected, amountNum, amountBase, balRaw, meta.symbol]);
+  }, [connected, amountNum, amountBase, balRaw, meta.symbol, firstDeposit, solRaw]);
 
   const reset = () => {
     setAmount("");
@@ -146,7 +172,14 @@ export default function DepositModal({ open, onOpenChange, onDone }) {
                   onClick={() => {
                     if (balRaw !== null) {
                       const v = baseUnitsToUi(BigInt(balRaw), meta.decimals);
-                      setAmount(meta.symbol === "SOL" ? String(Math.max(0, v - 0.002)) : String(v));
+                      if (meta.symbol === "SOL") {
+                        // Leave tx fee behind, plus account-creation rent on
+                        // first deposits (measured ~0.028 SOL).
+                        const reserve = 0.002 + (firstDeposit ? Number(FIRST_DEPOSIT_RENT_LAMPORTS) / 1e9 : 0);
+                        setAmount(String(Math.max(0, v - reserve)));
+                      } else {
+                        setAmount(String(v));
+                      }
                     }
                   }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-white/45 transition-colors hover:text-white"
@@ -154,6 +187,11 @@ export default function DepositModal({ open, onOpenChange, onDone }) {
                   MAX
                 </button>
               </div>
+              {firstDeposit && (
+                <p className="mt-1 text-[10.5px] leading-relaxed text-[#f0b90b]">
+                  First deposit creates your trader account (~0.028 SOL rent, stays yours in the account).
+                </p>
+              )}
               {capNote && <p className="mt-1 text-[10.5px] text-white/30">Venue {capNote}.</p>}
             </div>
 
@@ -174,6 +212,7 @@ export default function DepositModal({ open, onOpenChange, onDone }) {
                 ["You send", `${fmtNum(amountNum)} ${meta.symbol}`],
                 ["To", "Phoenix trader account"],
                 ["Network fee", "Paid by your wallet"],
+                ...(firstDeposit ? [["Account rent", "~0.028 SOL one-time, stays in your account"]] : []),
                 ["Usable", "Immediately as margin collateral"],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-baseline justify-between border-b border-white/[0.04] py-2 last:border-0">
