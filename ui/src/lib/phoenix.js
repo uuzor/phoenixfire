@@ -25,6 +25,7 @@ import {
   buildSetPermissionIx,
   buildNativeSolDepositFlow,
   buildSpotDepositFlow,
+  buildRegisterTraderIx,
   buildWithdrawNativeSolIx,
   buildWithdrawSpotIx,
   buildCreateAssociatedTokenAccountIdempotent,
@@ -103,23 +104,54 @@ export function getIxClient() {
   };
 }
 
-// Deposit whitelisted collateral into the trader account (owner-signed).
-// SOL uses the native flow, everything else the SPL spot flow. Returns
-// kit-style instructions ready for sendWithWallet.
-export async function buildDeposit({ authority, symbol, mint, amountBaseUnits }) {
+// Deposit whitelisted spot collateral into the trader account (owner-signed).
+// SOL uses the native flow, everything else the SPL spot flow. The flows
+// assume the trader account exists (register-if-needed stays with the
+// caller): a first deposit into a fresh wallet fails ReallocTrader with
+// "DynamicTrader header is too small" (invalid account data), so this
+// prepends a register ix when the account is missing. The venue clamps the
+// position limit up to its 32-slot cross-margin minimum; passing 32 avoids
+// the warning path entirely. Returns kit-style instructions ready for
+// sendWithWallet.
+export async function buildDeposit({ authority, symbol, mint, amountBaseUnits, connection = null }) {
   const client = getIxClient();
+  const conn = connection ?? getConnection();
+  const traderAccount = await client.pda.getTraderAddress({
+    authority,
+    traderPdaIndex: 0,
+    subaccountIndex: 0,
+  });
+  const pre = [];
+  try {
+    const info = await conn.getAccountInfo(new PublicKey(String(traderAccount)));
+    if (!info) {
+      pre.push(
+        buildRegisterTraderIx({
+          payer: authority,
+          trader: authority,
+          traderAccount,
+          maxPositions: 32n,
+          traderPdaIndex: 0,
+          traderSubaccountIndex: 0,
+        }),
+      );
+    }
+  } catch {
+    // Existence check failed — proceed without the register ix; any venue
+    // error surfaces through the normal preflight path.
+  }
   if (symbol === "SOL") {
     const flow = await buildNativeSolDepositFlow(
       { authority, lamports: BigInt(amountBaseUnits) },
       client,
     );
-    return flow.instructions;
+    return [...pre, ...flow.instructions];
   }
   const flow = await buildSpotDepositFlow(
     { authority, mint, amount: BigInt(amountBaseUnits) },
     client,
   );
-  return flow.instructions;
+  return [...pre, ...flow.instructions];
 }
 
 // Withdraw trader collateral back to the wallet (owner-signed, native —
