@@ -2,6 +2,7 @@ import { useState } from "react";
 import { fmtNum } from "@/data/demo";
 import { lamportsToSol } from "@/lib/usePortfolio";
 import DepositModal from "@/components/shared/DepositModal";
+import WithdrawModal from "@/components/shared/WithdrawModal";
 
 // Real account money: trader collateral (position-backed) + wallet SOL
 // (fee-paying). No invented equity or P&L — those need entry prices the
@@ -9,6 +10,7 @@ import DepositModal from "@/components/shared/DepositModal";
 export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buyingPowerUsd = 0 }) {
   const connected = portfolio?.connected === true;
   const [depositOpen, setDepositOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
   let body;
   if (!connected) {
     body = (
@@ -53,13 +55,22 @@ export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buying
         <h2 className="text-[12.5px] text-white/55">Account summary</h2>
         <div className="flex items-center gap-1.5">
           {connected && (
-            <button
-              type="button"
-              onClick={() => setDepositOpen(true)}
-              className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
-            >
-              Deposit
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setWithdrawOpen(true)}
+                className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white"
+              >
+                Withdraw
+              </button>
+              <button
+                type="button"
+                onClick={() => setDepositOpen(true)}
+                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
+              >
+                Deposit
+              </button>
+            </>
           )}
           <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] text-white/50">
             Perps
@@ -70,6 +81,11 @@ export default function AccountSummaryCard({ portfolio = {}, solMark = 0, buying
       <DepositModal
         open={depositOpen}
         onOpenChange={setDepositOpen}
+        onDone={() => portfolio?.refetch?.()}
+      />
+      <WithdrawModal
+        open={withdrawOpen}
+        onOpenChange={setWithdrawOpen}
         onDone={() => portfolio?.refetch?.()}
       />
     </section>

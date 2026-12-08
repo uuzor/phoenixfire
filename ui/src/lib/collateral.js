@@ -25,7 +25,7 @@ export const COLLATERAL = [
     symbol: "USDC",
     base: "USDC",
     name: "USD Coin",
-    mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGZwyTDt1v",
+    mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     decimals: 6,
     logoUri: "https://phoenixcdn.trade/logos/USDC/8d920cfe1ed3f3ca888c09a7a65ee356cd3d76005bc764f599201e2f9af38b9a.svg",
     displayColor: "#0B53BF",

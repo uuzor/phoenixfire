@@ -25,6 +25,10 @@ import {
   buildSetPermissionIx,
   buildNativeSolDepositFlow,
   buildSpotDepositFlow,
+  buildWithdrawNativeSolIx,
+  buildWithdrawSpotIx,
+  buildCreateAssociatedTokenAccountIdempotent,
+  getAssociatedTokenAccountAddress,
   PHOENIX_PROGRAM_ADDRESS,
   PHOENIX_LOG_AUTHORITY_ADDRESS,
   PHOENIX_GLOBAL_CONFIGURATION_ADDRESS,
@@ -116,6 +120,56 @@ export async function buildDeposit({ authority, symbol, mint, amountBaseUnits })
     client,
   );
   return flow.instructions;
+}
+
+// Withdraw trader collateral back to the wallet (owner-signed, native —
+// never Flight-wrapped, there is no builder fee on withdrawals). SOL uses
+// the native withdraw ix (destination = wallet); everything else the SPL
+// spot withdraw ix (idempotent destination-ATA creation included).
+// withoutExcess = margin-checked withdrawal of accounted collateral; the
+// venue rejects it if margin would break or the throttle can't absorb it.
+export async function buildWithdraw({ authority, symbol, mint, amountBaseUnits }) {
+  const client = getPlainClient();
+  await client.exchange.ready();
+  const snap = client.exchange.snapshot().exchange;
+  const traderAccount = await client.pda.getTraderAddress({
+    authority,
+    traderPdaIndex: 0,
+    subaccountIndex: 0,
+  });
+  const base = {
+    trader: authority,
+    traderAccount,
+    perpAssetMap: snap.perpAssetMap,
+    withdrawQueue: snap.withdrawQueue,
+    globalTraderIndex: snap.globalTraderIndex,
+    activeTraderBuffer: snap.activeTraderBuffer,
+  };
+  if (symbol === "SOL") {
+    return [
+      buildWithdrawNativeSolIx({
+        ...base,
+        destination: authority,
+        action: { kind: "withoutExcess", lamports: BigInt(amountBaseUnits) },
+      }),
+    ];
+  }
+  const ata = await getAssociatedTokenAccountAddress(authority, mint);
+  return [
+    await buildCreateAssociatedTokenAccountIdempotent({ payer: authority, owner: authority, mint }),
+    await buildWithdrawSpotIx({
+      ...base,
+      mint,
+      destination: ata,
+      action: { kind: "withoutExcess", amount: BigInt(amountBaseUnits) },
+    }),
+  ];
+}
+
+// Trader account PDA (subaccount 0) for rent checks and display.
+export async function getTraderAddress(authority) {
+  const client = getPlainClient();
+  return client.pda.getTraderAddress({ authority, traderPdaIndex: 0, subaccountIndex: 0 });
 }
 
 // Session service key the UI may delegate to (operator-configured). A pubkey

@@ -64,9 +64,8 @@ async function fetchPortfolio(publicKey, connection) {
     const lots = asNum(e.value?.baseLotPosition);
     if (lots !== 0) positions[String(e.key)] = lots;
   }
-  // Trader spot balances in native base units (SOL lamports, USDC base
-  // units), keyed by symbol via the live collateral registry. Powers the
-  // trade-token gate in the order form.
+  // Trader spot balances in native base units, keyed by registry symbol.
+  // Powers the trade-token gate and the withdraw modal.
   let spotBalances = {};
   try {
     const { getCollateralAssets } = await import("@/lib/market-data");
@@ -74,7 +73,7 @@ async function fetchPortfolio(publicKey, connection) {
     const byIndex = new Map((reg ?? []).map((a) => [Number(a.assetIndex), a.symbol]));
     for (const sc of trader.spotCollaterals ?? []) {
       const sym = byIndex.get(Number(sc.assetIndex));
-      if (sym === "SOL" || sym === "USDC") spotBalances[sym] = asNum(sc.balance);
+      if (sym) spotBalances[sym] = asNum(sc.balance);
     }
   } catch {
     spotBalances = {};
