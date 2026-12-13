@@ -1,0 +1,320 @@
+<html lang="en" class="cue-cur" data-cur="arrow"><script src="chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/libs/extend-native-history-api.js"></script><script src="chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/libs/requests.js"></script><head>
+<script src="/live/backend.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cue — live preview</title>
+<!-- React for every compiled preview (src/lib/liveCompile.js, REACT): fetched alongside the component's module
+     instead of after it, which was most of the wait before a preview appeared -->
+<link rel="preconnect" href="https://esm.sh" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react@18.3.1" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react@18.3.1/jsx-runtime" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react-dom@18.3.1/client" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react@18.3.1/es2022/react.mjs" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react@18.3.1/es2022/jsx-runtime.mjs" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react-dom@18.3.1/es2022/client.mjs" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/react-dom@18.3.1/es2022/react-dom.mjs" crossorigin="">
+<link rel="modulepreload" href="https://esm.sh/scheduler@0.23.2/es2022/scheduler.mjs" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #f3f3f2; }
+  #root { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+  /* on a phone the component is the screen: it starts at the top and runs nearly edge to edge, as an app does,
+     instead of floating small in the middle of a padded page */
+  @media (max-width: 520px) { #root { place-items: start center; padding: 12px 10px 28px; } }
+  .cue-run-error { font: 500 13px Inter, sans-serif; color: #8a8984; }
+  /* a component that is a whole page (it fills the screen's height with its own background) gets the whole page,
+     as on its video, instead of shrinking to its content in the middle of this one */
+  #root.cue-full { display: block; padding: 0; }
+  #root.cue-full > :first-child { width: 100%; box-sizing: border-box; }
+</style>
+<link id="ag-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&amp;display=swap"><script bis_use="true" type="text/javascript" charset="utf-8" nonce="" data-dynamic-id="9c0c0790-ba9e-40b0-801c-5e6e735506cb" src="chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js"></script></head>
+<body __processed_0f94f87d-c6dd-4746-aca7-9f4057f9f992__="true" bis_status="ok" bis_frame_id="102">
+<div id="root" class="cue-full"><div class="ag"><style>/* kit-shield: undo Tailwind preflight inside the component (Kit) */
+:where(.ag) { line-height: normal; color: CanvasText; tab-size: 8; font-feature-settings: normal; font-variation-settings: normal; -webkit-text-size-adjust: auto; -webkit-tap-highlight-color: initial; }
+:where(.ag) :where(*), :where(.ag) :where(*)::before, :where(.ag) :where(*)::after { box-sizing: revert; margin: revert; padding: revert; border-width: revert; border-style: revert; border-color: revert; outline-color: revert; }
+:where(.ag) :where(ol, ul, menu) { list-style: revert; }
+:where(.ag) :where(h1, h2, h3, h4, h5, h6) { font-size: revert; font-weight: revert; }
+:where(.ag) :where(a) { color: revert; text-decoration: revert; }
+:where(.ag) :where(b, strong) { font-weight: revert; }
+:where(.ag) :where(small, sub, sup) { font-size: revert; }
+:where(.ag) :where(code, kbd, samp, pre) { font-family: revert; font-size: revert; font-feature-settings: revert; font-variation-settings: revert; }
+:where(.ag) :where(img, svg, video, canvas, audio, iframe, embed, object) { display: revert; vertical-align: revert; }
+:where(.ag) :where(img, video) { max-width: revert; height: revert; }
+:where(.ag) :where(button, input, select, optgroup, textarea) { font: revert; letter-spacing: revert; color: revert; border-radius: revert; background-color: revert; opacity: revert; }
+:where(.ag) :where(button, input[type="button"], input[type="reset"], input[type="submit"]) { appearance: revert; }
+:where(.ag) :where(textarea) { resize: revert; }
+:where(.ag) :where(table) { text-indent: revert; border-color: revert; border-collapse: revert; }
+:where(.ag) :where(summary) { display: revert; }
+:where(.ag) ::placeholder { color: revert; opacity: revert; }
+.ag{position: relative; width: 100%; min-height: 100vh; text-align: left; font-family: Inter, system-ui, sans-serif; color: #e8e8e8; -webkit-font-smoothing: antialiased; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px 12px; background: radial-gradient(520px 420px at 50% 42%, rgba(255, 255, 255, .045), transparent 70%), radial-gradient(#1b1b1b 1px, transparent 1.3px) 0 0 / 10px 10px, #000;}
+.ag.nobd{background: none; min-height: 0; padding: 0;}
+.ag, .ag *{box-sizing: border-box;}
+.ag button{font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;}
+.ag :focus-visible{outline: 2px solid #9a9a9a; outline-offset: 2px;}
+.ag .card{position: relative; width: min(380px, 100%); height: min(500px, calc(100vh - 48px)); display: flex; flex-direction: column; border-radius: 24px; overflow: hidden; background: radial-gradient(120% 50% at 50% 0%, rgba(255, 255, 255, .035), transparent 60%), linear-gradient(180deg, #121212 0%, #131313 45%, #1c1c1c 100%); border: 1px solid #2c2c2c; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 -1px 0 rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .85), 0 2px 3px rgba(0, 0, 0, .45), 0 12px 24px -8px rgba(0, 0, 0, .7), 0 40px 80px -24px rgba(0, 0, 0, .9);}
+.ag .top{height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-bottom: 1px solid #0b0b0b; box-shadow: 0 1px 0 rgba(255, 255, 255, .035); background: linear-gradient(180deg, rgba(255, 255, 255, .025), transparent); font-size: 12px; color: #9a9a9a;}
+.ag .top .dm{align-self: center; margin-right: 2px;}
+.ag .top b{color: #e6e6e6; font-weight: 500;}
+.ag .top .st{margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px;}
+.ag .top .st i{width: 6px; height: 6px; border-radius: 50%; background: #5b5b5b; transition: background .3s;}
+.ag .card.busy .top .st i{background: #d9d9d9; box-shadow: 0 0 8px rgba(255, 255, 255, .5);}
+.ag .top .new{width: 26px; height: 26px; border-radius: 9px; display: grid; place-items: center; color: #8d8d8d;}
+.ag .top .new:hover{background: #1c1c1c; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .5);}
+.ag .thread{flex: 1; overflow-y: auto; padding: 16px 20px 12px 30px; display: flex; flex-direction: column; gap: 16px; scrollbar-width: none; -webkit-mask: linear-gradient(180deg, transparent 0, #000 22px, #000 calc(100% - 14px), transparent); mask: linear-gradient(180deg, transparent 0, #000 22px, #000 calc(100% - 14px), transparent);}
+.ag .thread::-webkit-scrollbar{display: none;}
+.ag .empty{margin: auto; display: grid; justify-items: center; gap: 14px; text-align: center; animation: ag-rise .4s both;}
+.ag .empty .dm{align-self: center;}
+.ag .empty p{margin: 0; font-size: 12.5px; color: #6f6f6f;}
+.ag .me{align-self: flex-end; max-width: 84%; padding: 9px 13px; border-radius: 13px; background: linear-gradient(180deg, #1d1d1d, #161616); border: 1px solid #262626; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 0 rgba(0, 0, 0, .6), 0 8px 16px -8px rgba(0, 0, 0, .8); font-size: 12.5px; line-height: 1.5; color: #d6d6d6; animation: ag-rise .35s both;}
+@keyframes ag-rise{from { opacity: 0; transform: translateY(8px); }}
+.ag .dm{display: grid; grid-template-columns: repeat(3, 6px); gap: 2px; flex: none; align-content: start; align-self: start; height: max-content;}
+.ag .dm i{width: 6px; height: 6px; border-radius: 1.5px; background: #252525; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 -1px 0 rgba(0, 0, 0, .4); animation: ag-dmr 1.2s linear infinite; animation-delay: var(--d);}
+.ag .dm i.c{background: #9d9d9d; box-shadow: 0 0 6px rgba(255, 255, 255, .35); animation: ag-dmc 1.2s ease-in-out infinite;}
+.ag .dm.sm{grid-template-columns: repeat(3, 4px); gap: 1.5px;}
+.ag .dm.sm i{width: 4px; height: 4px; border-radius: 1px;}
+@keyframes ag-dmr{0% { background: #f4f4f4; box-shadow: 0 0 6px rgba(255, 255, 255, .55); } 25% { background: #7a7a7a; box-shadow: none; } 55%, 100% { background: #252525; }}
+@keyframes ag-dmc{50% { background: #ececec; box-shadow: 0 0 9px rgba(255, 255, 255, .55); }}
+.ag .dm.still i, .ag .done .dm i{animation: none;}
+.ag .done .dm i{background: #2c2c2c;}
+.ag .done .dm i.c{background: #7c7c7c; box-shadow: none;}
+.ag .dm.still i{background: #3a3a3a;}
+.ag .dm.still i.c{background: #d6d6d6;}
+.ag .think{animation: ag-rise .35s both;}
+.ag .think .hd{display: flex; align-items: center; gap: 2px; margin-left: -20px;}
+.ag .think .hd .dm{margin-right: 9px;}
+.ag .lbl{font-size: 14px; letter-spacing: -.005em; color: #afafb1;}
+.ag .shim{background: linear-gradient(90deg, #6a6a6a 0%, #e8e8ea 30%, #fff5f2 45%, #8f8f8f 60%, #6a6a6a 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ag-sh 2.2s linear infinite;}
+@keyframes ag-sh{from { background-position: 120% 0; } to { background-position: -100% 0; }}
+.ag .hd .dots{display: inline-block; width: 14px; text-align: left; color: #6a6a6a;}
+.ag .think.done .hd{cursor: pointer;}
+.ag .think.done .lbl{color: #7c7c7c; font-size: 12.5px;}
+.ag .think.done .hd:hover .lbl{color: #cfcfcf;}
+.ag .think .chev{margin-left: 6px; color: #5d5d5d; transition: transform .2s;}
+.ag .think.open .chev{transform: rotate(90deg);}
+.ag .tl{position: relative; margin: 12px 0 0; display: flex; flex-direction: column; gap: 15px;}
+.ag .think.done:not(.open) .tl{display: none;}
+.ag .st2{position: relative; display: grid; grid-template-columns: 16px 1fr; gap: 0 10px; animation: ag-rise .35s both;}
+.ag .st2 .ic{position: relative; display: grid; justify-items: center; padding-top: 6px;}
+.ag .st2 .ic .pt{width: 5px; height: 5px; border-radius: 50%; background: #3a3a3a;}
+.ag .st2.now .ic{padding-top: 2px;}
+.ag .st2:not(:last-child) .ic::after{content: ""; position: absolute; top: 18px; bottom: -20px; left: 50%; width: 1px; background: #0a0a0a; box-shadow: 1px 0 0 rgba(255, 255, 255, .05);}
+.ag .st2.now:not(:last-child) .ic::after{top: 20px;}
+.ag .st2 .t{font-size: 12.5px; color: #474747; letter-spacing: -.005em;}
+.ag .st2 .d{margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: #3b3b3b;}
+.ag .st2.now .t{font-size: 13px; color: #fdf3f1; text-shadow: 0 0 18px rgba(255, 236, 228, .18);}
+.ag .st2.now .t.shim{color: transparent; text-shadow: none; background-image: linear-gradient(90deg, #fdf3f1 0%, #ffffff 35%, #aaa8a9 60%, #fdf3f1 100%);}
+.ag .st2.now .d{font-size: 12px; line-height: 1.42; color: #a8a8a8; margin-top: 6px;}
+.ag .think.done .st2 .t{color: #7a7a7a;}
+.ag .think.done .st2 .d{color: #555;}
+.ag .tags{display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px;}
+.ag .tags span{height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 5px; background: #0e0e0e; border: 1px solid #0a0a0a; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7), 0 1px 0 rgba(255, 255, 255, .04); font-size: 10.5px; color: #454545; animation: ag-rise .3s both;}
+.ag .think.done .tags span{color: #626262;}
+.ag .wait{display: grid; grid-template-columns: 16px 1fr; gap: 0 10px; align-items: center; animation: ag-rise .35s both;}
+.ag .ld{display: flex; gap: 3px; justify-content: center;}
+.ag .ld i{width: 3.5px; height: 3.5px; border-radius: 50%; background: #818181; animation: ag-ld 1.1s infinite ease-in-out;}
+.ag .ld i:nth-child(2){animation-delay: .12s;}
+.ag .ld i:nth-child(3){animation-delay: .24s;}
+.ag .ld i:nth-child(4){animation-delay: .36s;}
+@keyframes ag-ld{0%, 70%, 100% { opacity: .3; transform: none; } 35% { opacity: 1; transform: translateY(-2px); }}
+.ag .wait .lbl{font-size: 13.5px;}
+.ag .ans{font-size: 12.5px; line-height: 1.6; color: #d4d4d4; margin-top: 12px;}
+.ag .ans p{margin: 0 0 10px;}
+.ag .ans b{color: #fff; font-weight: 500;}
+.ag .ans ul{margin: 0 0 10px; padding-left: 16px;}
+.ag .ans li{margin: 3px 0;}
+.ag .ans .cur{display: inline-block; width: 6px; height: 13px; margin-left: 2px; vertical-align: -2px; background: #cfcfcf; border-radius: 1px; animation: ag-blink 1s steps(1) infinite;}
+@keyframes ag-blink{50% { opacity: 0; }}
+.ag .ans .stopped{font-size: 12.5px; color: #6a6a6a;}
+.ag .acts{display: flex; gap: 2px; margin-top: 2px;}
+.ag .acts button{width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #636363;}
+.ag .acts button:hover{background: #1b1b1b; color: #e0e0e0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 2px 4px rgba(0, 0, 0, .5);}
+.ag .acts button.on{color: #e8e8e8;}
+.ag .sugs{display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 9px;}
+.ag .sugs[hidden]{display: none;}
+.ag .sugs button{height: 26px; padding: 0 11px; border-radius: 999px; font-size: 11.5px; color: #9a9a9a; background: linear-gradient(180deg, #1c1c1c, #151515); border: 1px solid #262626; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 2px 4px -1px rgba(0, 0, 0, .7); transition: color .15s, border-color .15s, transform .12s;}
+.ag .sugs button:hover{color: #fff; border-color: #333;}
+.ag .sugs button:active{transform: translateY(1px); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .6);}
+.ag .comp{flex: none; margin: 0 12px 12px; height: 46px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 16px; border-radius: 23px; background: linear-gradient(180deg, #111111, #171717); border: 1px solid #0a0a0a; box-shadow: inset 0 2px 5px rgba(0, 0, 0, .75), inset 0 -1px 0 rgba(255, 255, 255, .03), 0 1px 0 rgba(255, 255, 255, .05); transition: box-shadow .2s;}
+.ag .comp:focus-within{box-shadow: inset 0 2px 5px rgba(0, 0, 0, .75), inset 0 -1px 0 rgba(255, 255, 255, .03), 0 1px 0 rgba(255, 255, 255, .05), 0 0 0 3px rgba(255, 255, 255, .04);}
+.ag .comp input{flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: #f0f0f0; font: inherit; font-size: 14px; font-weight: 300; letter-spacing: -.005em;}
+.ag .comp input::placeholder{color: #969696;}
+.ag .mic{width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #8d8d8d;}
+.ag .mic:hover{color: #fff; background: #1d1d1d; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .6);}
+.ag .mic.rec{color: #fff; background: #2a2a2a; box-shadow: 0 0 0 0 rgba(255, 255, 255, .25); animation: ag-rec 1.4s infinite;}
+@keyframes ag-rec{70% { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }}
+.ag .send{width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #3b3b3b 0%, #262626 55%, #1c1c1c 100%); border: 1px solid #0a0a0a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 -2px 3px rgba(0, 0, 0, .45), 0 1px 0 rgba(255, 255, 255, .05), 0 3px 6px rgba(0, 0, 0, .7), 0 8px 16px -6px rgba(0, 0, 0, .8); transition: transform .12s, box-shadow .12s, opacity .2s;}
+.ag .send:hover{transform: translateY(-1px);}
+.ag .send:active{transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .7), 0 1px 0 rgba(255, 255, 255, .05);}
+.ag .send:disabled{opacity: .45; cursor: default; transform: none;}
+.ag .send .sq{display: none; width: 9px; height: 9px; border-radius: 3px; background: #fff;}
+.ag .card.busy .send .ar{display: none;}
+.ag .card.busy .send .sq{display: block;}
+.ag .toast{box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 10px 24px -8px rgba(0, 0, 0, .9); position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); opacity: 0; pointer-events: none; padding: 9px 15px; border-radius: 10px; font-size: 13px; color: #fff; background: #222; border: 1px solid #333; transition: .2s; white-space: nowrap;}
+.ag .toast.show{transform: translate(-50%, 0); opacity: 1;}
+@media (max-width: 400px){.ag .thread{padding: 16px 18px 12px 32px;}}
+@media (prefers-reduced-motion: reduce){.ag, .ag *, .ag *::before, .ag *::after{animation: none !important; transition: none !important;}}</style><div style="display: contents;"><section class="card" id="card" aria-label="Sales agent">
+  <header class="top">
+    <span class="dm sm still" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="c"></i><i></i><i></i><i></i><i></i></span><b>Deal desk agent</b><span>· Northwind account</span>
+    <span class="st"><i></i><span id="stTx">Ready</span></span>
+    <button class="new" id="new" aria-label="New conversation"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg></button>
+  </header>
+  <div class="thread" id="thread" aria-live="polite"><div class="empty" id="empty"><span class="dm still" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="c"></i><i></i><i></i><i></i><i></i></span><p>Ask about any deal, account or follow-up.</p></div></div>
+  <div class="sugs" id="sugs">
+    <button>Can we offer Northwind 15% off the annual plan?</button>
+    <button>Draft a follow-up after today's demo</button>
+    <button>Which deals are at risk this month?</button>
+  </div>
+  <form class="comp" id="comp" autocomplete="off">
+    <input id="q" placeholder="Ask the agent…" aria-label="Ask the agent">
+    <button type="button" class="mic" id="mic" aria-label="Dictate"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg></button>
+    <button type="submit" class="send" id="send" aria-label="Send" disabled=""><svg class="ar" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"></path></svg><span class="sq"></span></button>
+  </form>
+</section>
+<div class="toast" id="toast" role="status"></div></div></div></div>
+<script>
+  /* inspect guard, as on the site (src/lib/inspectGuard.js): no right-click menu, no quick DevTools / view-source keys;
+     text fields keep their menu; off on localhost, for anyone with localStorage 'cue-inspect' = '1', and for Cue+ members
+     (the page around the preview says so) */
+  (function () {
+    function skip() { try { if (window.parent !== window && window.parent.__cueInspectOk) return true; } catch (e) { /* another site's page */ } try { return /^(localhost|127\.0\.0\.1|.*\.local)$/.test(location.hostname) || localStorage.getItem('cue-inspect') === '1'; } catch (e) { return false; } }
+    addEventListener('contextmenu', function (e) { if (skip() || (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) return; e.preventDefault(); }, true);
+    addEventListener('keydown', function (e) {
+      if (skip()) return;
+      var k = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+      if (k === 'f12' || (mod && e.shiftKey && 'ijc'.indexOf(k) > -1 && k) || (e.metaKey && e.altKey && 'ijcu'.indexOf(k) > -1 && k) || (mod && !e.shiftKey && k === 'u')) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+  })();
+</script>
+<!--
+  The live page for components published from Admin (Live preview → Build → Publish). It runs the component's
+  compiled module from the "live" storage bucket: ?id=<library id>&v=<publish version>. Admin's own preview passes
+  ?src=<blob url> to run a build before it is published. React and any other package come from esm.sh.
+-->
+<script type="module">
+  const q = new URLSearchParams(location.search)
+  const id = q.get('id'), v = q.get('v') || '', blob = q.get('src')
+  const src = blob && blob.startsWith('blob:') ? blob
+    : /^[a-z0-9_-]+$/i.test(id || '') ? `${(window.CUE_STORAGE || 'https://rkinvrdjbmoozjzmqshn.supabase.co/storage/v1/object/public')}/live/${id}.js?v=${encodeURIComponent(v)}` : null
+  const fail = (msg) => { const r = document.getElementById('root'); r.innerHTML = ''; const p = document.createElement('p'); p.className = 'cue-run-error'; p.textContent = msg; r.appendChild(p); window.__cueRunError = msg }
+  // whole-page components: once it renders (however long its packages take), one at least as tall as the screen
+  // takes the full width; checked again as it settles and on resize
+  const fit = () => {
+    const r = document.getElementById('root'), el = r.firstElementChild
+    if (!el || r.classList.contains('cue-full')) return
+    const mh = parseFloat(getComputedStyle(el).minHeight) || 0
+    if (mh >= innerHeight - 1 || el.getBoundingClientRect().height >= innerHeight - 1) r.classList.add('cue-full')
+  }
+  const watch = () => {
+    const mo = new MutationObserver(fit)
+    mo.observe(document.getElementById('root'), { childList: true, subtree: true })
+    addEventListener('resize', fit)
+    addEventListener('load', fit)
+  }
+  if (!src) fail('No component to run.')
+  else { watch(); import(src).catch((e) => fail('This preview could not start. ' + (e && e.message ? e.message : ''))) }
+</script>
+<!-- Added to every live preview by build-live.mjs: the blue pointer from the videos in place of the system cursor
+     (mouse and trackpad only), and a soft tick and ring on each click. The pointer is a real CSS cursor, drawn by the
+     system like any cursor, so it moves with the mouse however busy the page is (a pointer drawn by script runs on
+     the page's main thread, which the library page and its previews share, and trailed behind); a cursor image also
+     keeps its size on screen however much the preview is scaled down. Where the component asks for the hand (its
+     own cursor: pointer for links, buttons, anything clickable; grab for anything to drag) the pointer becomes a
+     blue hand; in text fields the system's text cursor stays. -->
+<style>
+  html.cue-cur[data-cur="arrow"], html.cue-cur[data-cur="arrow"] * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 29.5 29.5'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1.6' stdDeviation='1.4' flood-color='%232554dc' flood-opacity='.45'/%3E%3C/filter%3E%3C/defs%3E%3Cpath filter='url(%23s)' d='M4.6 3.1c-.6-.3-1.3.3-1 1l6 16.4c.3.7 1.3.7 1.5 0l2.2-6.2c.1-.3.4-.6.7-.7l6.2-2.2c.7-.2.7-1.2 0-1.5z' fill='%233b6cf6' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 4 3, auto !important;
+  }
+  html.cue-cur[data-cur="hand"], html.cue-cur[data-cur="hand"] * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 24 24'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1.2' stdDeviation='1' flood-color='%232554dc' flood-opacity='.45'/%3E%3C/filter%3E%3C/defs%3E%3Cpath filter='url(%23s)' d='M7.6 4.3a1.6 1.6 0 0 1 3.2 0V9.6a1.4 1.4 0 0 1 2.8 0v.8a1.4 1.4 0 0 1 2.8 0v.8a1.3 1.3 0 0 1 2.6 0V15c0 3.6-2.6 6.5-6.2 6.5h-1.4c-2 0-3.3-.8-4.5-2.1L3.4 15.6a1.4 1.4 0 0 1 2.1-1.9l2.1 1.5z' fill='%233b6cf6' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3Cpath d='M10.8 9.8v3M13.6 10.6v2.6M16.4 11.4v2.2' stroke='%23fff' stroke-width='.9' stroke-linecap='round' fill='none'/%3E%3C/svg%3E") 9 3, pointer !important;
+  }
+  .cue-ring { position: fixed; z-index: 2147483646; pointer-events: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #3b6cf6; animation: cuering .5s ease-out forwards; }
+  @keyframes cuering { from { opacity: .8; transform: scale(.3); } to { opacity: 0; transform: scale(1.4); } }
+</style>
+<script>
+(function () {
+  // tell the page around the frame when the component is actually on screen (not just when the frame has loaded,
+  // which comes before a module has fetched its packages and rendered), so a card keeps its video until then
+  if (window.parent !== window) {
+    const t0 = Date.now();
+    const shown = () => {
+      if (window.__cueRunError) return 'cue-live-failed';
+      const r = document.getElementById('root');
+      const el = r && r.firstElementChild;
+      return el && r.getBoundingClientRect().height > 20 && el.getBoundingClientRect().height > 8 ? 'cue-live-ready' : '';
+    };
+    const look = () => {
+      const s = shown();
+      // two frames after it renders, so the first paint is done before the card swaps to it
+      if (s) requestAnimationFrame(() => requestAnimationFrame(() => { try { window.parent.postMessage({ type: s }, location.origin) } catch {} }));
+      else if (Date.now() - t0 < 20000) setTimeout(look, 50);
+    };
+    look();
+  }
+  // In a library card (?card) the wheel belongs to the library page, never to the component: hand every wheel
+  // turn to the page around the frame (its smooth scroll, or a plain scroll) before the component can catch it,
+  // so a card never stops the page from scrolling. Clicks, drags and hovers still reach the component.
+  if (/[?&]card\b/.test(location.search)) {
+    // (and a card shows what fits, never a scrollbar)
+    document.documentElement.style.overflow = 'hidden';
+    addEventListener('wheel', (e) => {
+      e.preventDefault(); e.stopImmediatePropagation();
+      try {
+        const f = window.frameElement, P = window.parent;
+        const fwd = new P.WheelEvent('wheel', { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, bubbles: true, cancelable: true });
+        if (f && f.dispatchEvent(fwd)) P.scrollBy(e.deltaX, e.deltaY);
+      } catch {}
+    }, { capture: true, passive: false });
+  }
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  const root = document.documentElement;
+  root.classList.add('cue-cur');
+  root.dataset.cur = 'arrow';
+  // which cursor the component itself asks for here: read with ours lifted for a moment (only when the pointer
+  // crosses into a new element, never on every move); a hand for anything clickable or draggable, the system's own
+  // cursor in text fields and for resize and the like, the blue arrow everywhere else
+  let over = null;
+  addEventListener('pointerover', (e) => {
+    const el = e.target;
+    if (el === over || !(el instanceof Element)) return;
+    over = el;
+    delete root.dataset.cur;
+    const asked = getComputedStyle(el).cursor;
+    const editable = el.closest('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]),textarea,[contenteditable=""],[contenteditable=true]');
+    const next = /^(pointer|grab|grabbing)$/.test(asked) ? 'hand' : editable || !/^(auto|default)$/.test(asked) ? '' : 'arrow';
+    if (next) root.dataset.cur = next;
+  }, { capture: true, passive: true });
+
+  // a short, soft tick: a bright click on top of a low tap, made here so there is no file to load
+  let ctx = null;
+  const tick = () => {
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      const t = ctx.currentTime, out = ctx.createGain();
+      out.gain.value = 0.16; out.connect(ctx.destination);
+      const hi = ctx.createOscillator(), hg = ctx.createGain();
+      hi.type = 'triangle'; hi.frequency.setValueAtTime(2400, t); hi.frequency.exponentialRampToValueAtTime(1200, t + 0.03);
+      hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(0.5, t + 0.002); hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+      hi.connect(hg).connect(out); hi.start(t); hi.stop(t + 0.05);
+      const lo = ctx.createOscillator(), lg = ctx.createGain();
+      lo.type = 'sine'; lo.frequency.setValueAtTime(220, t); lo.frequency.exponentialRampToValueAtTime(110, t + 0.06);
+      lg.gain.setValueAtTime(0.0001, t); lg.gain.exponentialRampToValueAtTime(0.6, t + 0.003); lg.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+      lo.connect(lg).connect(out); lo.start(t); lo.stop(t + 0.08);
+    } catch {}
+  };
+  // the ring on a click, sized by the inverse of the preview's scale so it reads the same on screen (measured only
+  // here, on a click, never while the pointer moves)
+  addEventListener('pointerdown', (e) => {
+    let scale = 1;
+    try { const f = window.frameElement; if (f) scale = Math.max(0.1, f.getBoundingClientRect().width / innerWidth) } catch {}
+    const r = document.createElement('span'), s = 34 / scale;
+    r.className = 'cue-ring'; r.style.width = r.style.height = s + 'px';
+    r.style.left = e.clientX - s / 2 + 'px'; r.style.top = e.clientY - s / 2 + 'px'; r.style.borderWidth = 2 / scale + 'px';
+    document.body.appendChild(r); setTimeout(() => r.remove(), 600);
+    tick();
+  }, true);
+})();
+</script>
+
+
+</body></html>
